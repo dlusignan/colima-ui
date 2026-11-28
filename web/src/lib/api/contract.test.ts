@@ -171,6 +171,8 @@ const mapped: Record<string, Mapping> = {
   '5.3#0': { shape: s.jobOutputEventShape },
   '5.3#1': { shape: s.jobFinishedEventShape },
   '5.3#2': { shape: s.metricEventShape },
+  '5.3#3': { shape: s.dockerEventShape, partial: true },
+  '5.3#4': { shape: s.dockerEventsDroppedShape },
 }
 
 // Json blocks deliberately not checked. Empty on purpose.
