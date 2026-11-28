@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -21,6 +22,9 @@ function when(iso: string | null): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
 }
+
+// Its own chunk: uPlot loads only when a running container's panel is open.
+const ContainerUsage = lazy(() => import('./ContainerUsage'))
 
 const DT = 'text-muted-foreground'
 const GRID = 'grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1'
@@ -149,6 +153,21 @@ export function ContainerInspectDialog({
             <dt className={DT}>CPUs</dt>
             <dd>{d.cpuLimit === null ? 'No limit' : d.cpuLimit}</dd>
           </dl>
+        </section>
+        <section aria-labelledby="ci-usage">
+          <h3 id="ci-usage" className="mb-1 font-medium">Usage</h3>
+          {d.state.status === 'running' || d.state.status === 'paused' ? (
+            <Suspense fallback={<p className="text-muted-foreground">Loading usage…</p>}>
+              <ContainerUsage
+                profile={profile}
+                id={d.id}
+                memoryLimitBytes={d.memoryLimitBytes}
+                cpuLimit={d.cpuLimit}
+              />
+            </Suspense>
+          ) : (
+            <p className="text-muted-foreground">Usage is recorded while the container runs.</p>
+          )}
         </section>
         <section aria-labelledby="ci-restart">
           <h3 id="ci-restart" className="mb-1 font-medium">Restart policy</h3>

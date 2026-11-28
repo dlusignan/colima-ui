@@ -9,10 +9,11 @@ import { useComposeJobs } from './useComposeJobs'
 import { RemoveStoppedButton } from './RemoveStoppedButton'
 import { useRemoveStopped } from './useRemoveStopped'
 import { ContainerInspectDialog } from './ContainerInspectDialog'
+import { UsageCell } from './UsageCell'
 import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
 import { containerHealth, formatPorts, portUrl } from '@/lib/containerStatus'
-import { formatBytes, formatRelativeTime } from '@/lib/format'
+import { formatRelativeTime } from '@/lib/format'
 import type { Container, ContainerPort, Profile } from '@/lib/api/types'
 
 const dotClass = {
@@ -252,8 +253,8 @@ export function ContainersPanel({
             {formatRelativeTime(c.createdAt)}
           </span>
         </td>
-        <td className="hidden px-3 py-2 font-mono sm:table-cell">{c.cpuPercent.toFixed(1)}%</td>
-        <td className="hidden px-3 py-2 font-mono sm:table-cell">{formatBytes(c.memoryBytes)}</td>
+        <UsageCell profile={profile.name} id={c.id} kind="cpu" listValue={c.cpuPercent} live={health === 'running' || health === 'paused'} />
+        <UsageCell profile={profile.name} id={c.id} kind="memory" listValue={c.memoryBytes} live={health === 'running' || health === 'paused'} />
         <td className="px-3 py-2">
           <ContainerLogsDialog profile={profile.name} container={c} />
         </td>
