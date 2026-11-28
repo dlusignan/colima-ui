@@ -214,7 +214,7 @@ func TestBuildCachePruneNeedsTheConfirmation(t *testing.T) {
 		"prefix": `{"confirm":"delete-build"}`, "suffix": `{"confirm":"delete-build-cache-now"}`,
 		"volume text": `{"confirm":"delete-unused-volumes"}`, "image text": `{"confirm":"delete-unused-images"}`,
 		"container text": `{"confirm":"delete-stopped-containers"}`, "network text": `{"confirm":"delete-unused-networks"}`,
-		"zero width": "{\"confirm\":\"delete-build-cache​\"}", "escaped zero width": `{"confirm":"delete-build-cache​"}`,
+		"zero width": "{\"confirm\":\"delete-build-cache\u200b\"}", "escaped zero width": `{"confirm":"delete-build-cache\u200b"}`,
 		"escaped nul": `{"confirm":"delete-build-cache\u0000"}`,
 	} {
 		e := newDUEnv()
@@ -237,8 +237,8 @@ func TestBuildCachePruneNeedsTheConfirmation(t *testing.T) {
 		"duplicate":         `{"confirm":"x","confirm":"delete-build-cache"}`,
 		"duplicate reverse": `{"confirm":"delete-build-cache","confirm":"x"}`,
 		"same twice":        `{"confirm":"delete-build-cache","confirm":"delete-build-cache"}`,
-		"escaped duplicate": `{"confirm":"x","confirm":"delete-build-cache"}`,
-		"escaped key only":  `{"Confirm":"delete-build-cache"}`,
+		"escaped duplicate": `{"confirm":"x","\u0063onfirm":"delete-build-cache"}`,
+		"escaped key only":  `{"\u0043onfirm":"delete-build-cache"}`,
 		"not an object":     `"delete-build-cache"`,
 		"array":             `[]`, "array of object": `[` + duConfirm + `]`, "null": `null`, "garbage": `x`,
 		"wrong type": `{"confirm":1}`, "bool": `{"confirm":true}`, "object": `{"confirm":{}}`, "list": `{"confirm":["delete-build-cache"]}`,

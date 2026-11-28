@@ -70,8 +70,8 @@ func TestDiskUsageDetailAllCategories(t *testing.T) {
 	    {"UsageData": {"Size": 30, "RefCount": 0}}
 	  ],
 	  "BuildCache": [
-	    {"Size": 5, "InUse": true},
-	    {"Size": 6, "InUse": false},
+	    {"Size": 5, "InUse": true, "Shared": false},
+	    {"Size": 6, "InUse": false, "Shared": false},
 	    {"Size": 7, "InUse": false, "Shared": true}
 	  ]
 	}`)
@@ -81,7 +81,7 @@ func TestDiskUsageDetailAllCategories(t *testing.T) {
 	want(t, "images", d.Images, i64(900), i64(400), 2)
 	want(t, "containers", d.Containers, i64(280), i64(90), 7)
 	want(t, "volumes", d.Volumes, i64(1230), i64(230), 3)
-	want(t, "buildCache", d.BuildCache, i64(18), i64(13), 3)
+	want(t, "buildCache", d.BuildCache, i64(11), i64(6), 3)
 }
 
 func TestDiskUsageDetailEmptyEngine(t *testing.T) {
@@ -96,7 +96,7 @@ func TestDiskUsageDetailMissingSizesOfOmittedFields(t *testing.T) {
 	// Docker leaves SizeRw and the build cache Size out when they are 0.
 	d, _ := detailFor(t, `{"LayersSize":0,
 	  "Containers":[{"State":"exited"},{"SizeRw":5,"State":"exited"}],
-	  "BuildCache":[{"InUse":false},{"Size":3,"InUse":false}]}`)
+	  "BuildCache":[{"InUse":false,"Shared":false},{"Size":3,"InUse":false,"Shared":false}]}`)
 	want(t, "containers", d.Containers, i64(5), i64(5), 2)
 	want(t, "buildCache", d.BuildCache, i64(3), i64(3), 2)
 }
@@ -137,16 +137,34 @@ func TestDiskUsageDetailUnknownAndNegativeAreNil(t *testing.T) {
 	want(t, "volumes missing size", d.Volumes, nil, nil, 1)
 
 	// Build cache: unknown size, missing InUse.
-	d, _ = detailFor(t, `{"BuildCache":[{"Size":-5,"InUse":false}]}`)
+	d, _ = detailFor(t, `{"BuildCache":[{"Size":-5,"InUse":false,"Shared":false}]}`)
 	want(t, "cache negative", d.BuildCache, nil, nil, 1)
-	d, _ = detailFor(t, `{"BuildCache":[{"Size":5}]}`)
+	d, _ = detailFor(t, `{"BuildCache":[{"Size":5,"Shared":false}]}`)
 	want(t, "cache no InUse", d.BuildCache, i64(5), nil, 1)
+}
+
+func TestDiskUsageDetailBuildCacheSharedRecordsAreNotCounted(t *testing.T) {
+	// Shared records are left out of total and reclaimable (docker system df),
+	// whatever their size or InUse flag, but still counted.
+	d, _ := detailFor(t, `{"BuildCache":[
+	  {"Size":100,"InUse":false,"Shared":true},
+	  {"Size":-1,"InUse":false,"Shared":true},
+	  {"Size":50,"InUse":true,"Shared":true},
+	  {"Size":4,"InUse":false,"Shared":false}]}`)
+	want(t, "mixed", d.BuildCache, i64(4), i64(4), 4)
+	d, _ = detailFor(t, `{"BuildCache":[{"Size":100,"InUse":false,"Shared":true}]}`)
+	want(t, "all shared", d.BuildCache, i64(0), i64(0), 1)
+	// A record without the Shared flag: unknown.
+	d, _ = detailFor(t, `{"BuildCache":[{"Size":4,"InUse":false}]}`)
+	want(t, "no shared flag", d.BuildCache, nil, nil, 1)
+	d, _ = detailFor(t, `{"BuildCache":[{"Size":4,"InUse":false,"Shared":null}]}`)
+	want(t, "null shared flag", d.BuildCache, nil, nil, 1)
 }
 
 func TestDiskUsageDetailOddJSONValuesAreUnknownNotErrors(t *testing.T) {
 	for _, v := range []string{`null`, `"7"`, `1.5`, `1e30`, `9223372036854775808`, `true`, `[]`, `{}`, `-9223372036854775809`} {
 		d, _ := detailFor(t, `{"LayersSize":`+v+`,"Containers":[{"SizeRw":`+v+`,"State":"exited"}],`+
-			`"Volumes":[{"UsageData":{"Size":`+v+`,"RefCount":`+v+`}}],"BuildCache":[{"Size":`+v+`,"InUse":false}]}`)
+			`"Volumes":[{"UsageData":{"Size":`+v+`,"RefCount":`+v+`}}],"BuildCache":[{"Size":`+v+`,"InUse":false,"Shared":false}]}`)
 		want(t, "images "+v, d.Images, nil, nil, 0)
 		want(t, "containers "+v, d.Containers, nil, nil, 1)
 		want(t, "volumes "+v, d.Volumes, nil, nil, 1)
@@ -158,7 +176,7 @@ func TestDiskUsageDetailHugeValuesNeverOverflow(t *testing.T) {
 	const max = `9223372036854775807`
 	// A single max value is fine; two of them would overflow int64.
 	d, _ := detailFor(t, `{"LayersSize":`+max+`,"Containers":[{"SizeRw":`+max+`,"State":"exited"}],
-	  "Volumes":[{"UsageData":{"Size":`+max+`,"RefCount":0}}],"BuildCache":[{"Size":`+max+`,"InUse":false}]}`)
+	  "Volumes":[{"UsageData":{"Size":`+max+`,"RefCount":0}}],"BuildCache":[{"Size":`+max+`,"InUse":false,"Shared":false}]}`)
 	want(t, "images", d.Images, i64(9223372036854775807), i64(9223372036854775807), 0)
 	want(t, "containers", d.Containers, i64(9223372036854775807), i64(9223372036854775807), 1)
 	want(t, "volumes", d.Volumes, i64(9223372036854775807), i64(9223372036854775807), 1)
@@ -167,7 +185,7 @@ func TestDiskUsageDetailHugeValuesNeverOverflow(t *testing.T) {
 	d, _ = detailFor(t, `{"LayersSize":`+max+`,
 	  "Containers":[{"SizeRw":`+max+`,"State":"exited"},{"SizeRw":1,"State":"exited"}],
 	  "Volumes":[{"UsageData":{"Size":`+max+`,"RefCount":0}},{"UsageData":{"Size":`+max+`,"RefCount":0}}],
-	  "BuildCache":[{"Size":`+max+`,"InUse":false},{"Size":`+max+`,"InUse":true}],
+	  "BuildCache":[{"Size":`+max+`,"InUse":false,"Shared":false},{"Size":`+max+`,"InUse":true,"Shared":false}],
 	  "Images":[{"Size":`+max+`,"SharedSize":0,"Containers":1},{"Size":`+max+`,"SharedSize":0,"Containers":1}]}`)
 	want(t, "containers overflow", d.Containers, nil, nil, 2)
 	want(t, "volumes overflow", d.Volumes, nil, nil, 2)

@@ -98,8 +98,9 @@ func (u usageSum) ptr() *int64 {
 //     client does not know counts as in use).
 //  3. Volumes: total is the sum of the volume sizes; reclaimable is the part of
 //     volumes no container references (RefCount 0).
-//  4. Build cache: total is the sum of the record sizes; reclaimable is the part
-//     of records not in use.
+//  4. Build cache: total is the sum of the sizes of records not shared with
+//     image layers; reclaimable is the part of those not in use. A record
+//     with no Shared flag makes both unknown.
 //
 // A figure that needs an entry Docker reports as unknown or negative is nil.
 func (c *httpClient) DiskUsageDetail(ctx context.Context) (DiskUsageDetail, error) {
@@ -121,8 +122,9 @@ func (c *httpClient) DiskUsageDetail(ctx context.Context) (DiskUsageDetail, erro
 			} `json:"UsageData"`
 		} `json:"Volumes"`
 		BuildCache []struct {
-			Size  dfSize `json:"Size"` // omitted by Docker when 0
-			InUse *bool  `json:"InUse"`
+			Size   dfSize `json:"Size"` // omitted by Docker when 0
+			InUse  *bool  `json:"InUse"`
+			Shared *bool  `json:"Shared"`
 		} `json:"BuildCache"`
 	}
 	if err := c.get(ctx, c.diskUsageTimeout, "/system/df", nil, &raw); err != nil {
@@ -196,6 +198,17 @@ func (c *httpClient) DiskUsageDetail(ctx context.Context) (DiskUsageDetail, erro
 	out.BuildCache.Count = len(raw.BuildCache)
 	total, rec = newUsageSum(), newUsageSum()
 	for _, b := range raw.BuildCache {
+		// Records shared with image layers are left out of both figures, as
+		// docker system df does: pruning them frees nothing while the images
+		// remain. Count still holds every record.
+		if b.Shared == nil {
+			total.unknown()
+			rec.unknown()
+			continue
+		}
+		if *b.Shared {
+			continue
+		}
 		n, ok := b.Size.known()
 		total.add(n, ok)
 		switch {
