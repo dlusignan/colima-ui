@@ -311,6 +311,36 @@ func TestFakeContainerRemoveAndPrune(t *testing.T) {
 	}
 }
 
+func TestFakeComposeProjectValidatesAndFiltersByProject(t *testing.T) {
+	f := &Fake{ComposeMembers: map[string][]dockerc.ComposeMember{
+		"web":   {{FullID: strings.Repeat("a", 64), Service: "db"}},
+		"other": {{FullID: strings.Repeat("b", 64), Service: "x"}},
+	}}
+	ctx := context.Background()
+	got, err := f.ComposeProject(ctx, "web")
+	if err != nil || len(got) != 1 || got[0].Service != "db" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	got[0].Service = "changed"
+	if again, _ := f.ComposeProject(ctx, "web"); again[0].Service != "db" {
+		t.Fatal("the answer shares memory with the fake")
+	}
+	if got, err := f.ComposeProject(ctx, "ghost"); err != nil || len(got) != 0 {
+		t.Fatalf("unknown project: %+v, %v", got, err)
+	}
+	if _, err := f.ComposeProject(ctx, `web"]}`); !errors.Is(err, dockerc.ErrBadName) {
+		t.Fatalf("hostile name: %v", err)
+	}
+	// The hostile call is still recorded, so a route test sees it.
+	if n := len(f.CallsTo("ComposeProject")); n != 4 {
+		t.Fatalf("calls = %d", n)
+	}
+	f.FailWith("ComposeProject", dockerc.ErrDockerUnavailable)
+	if _, err := f.ComposeProject(ctx, "web"); !errors.Is(err, dockerc.ErrDockerUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestFakeStreamEvents(t *testing.T) {
 	f := &Fake{EventList: []dockerc.Event{{Type: "image", Action: "pull"}}}
 	ctx, cancel := context.WithCancel(context.Background())

@@ -42,6 +42,9 @@ type JobSummary struct {
 	// constants); empty when NotRun is false. It is a fixed token, never text
 	// from Docker or Colima.
 	NotRunReason string
+	// TaskDetail is a fixed text a task job set about its own work (counts for a
+	// Compose project job). It is for the action log only, never the API.
+	TaskDetail   string
 	State        State
 	StartedAt    time.Time
 	FinishedAt   *time.Time
@@ -63,7 +66,9 @@ type job struct {
 	notRun bool
 	// notRunReason mirrors JobSummary.NotRunReason.
 	notRunReason string
-	cancel       context.CancelFunc
+	// taskDetail mirrors JobSummary.TaskDetail.
+	taskDetail string
+	cancel     context.CancelFunc
 	// groupKey and dupKey are the task limits this job holds ("" for none).
 	groupKey string
 	dupKey   string
@@ -149,6 +154,7 @@ func (j *job) summary() JobSummary {
 		DeleteData:   j.deleteData,
 		NotRun:       j.notRun,
 		NotRunReason: j.notRunReason,
+		TaskDetail:   j.taskDetail,
 		State:        j.state,
 		StartedAt:    j.startedAt,
 		Output:       j.ring.after(0),
