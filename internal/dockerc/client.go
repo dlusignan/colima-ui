@@ -218,6 +218,15 @@ type Client interface {
 	// with no filters. An answer that cannot be read after Docker's 200 is a
 	// success with Complete false.
 	PruneContainers(ctx context.Context) (ContainerPruneResult, error)
+
+	// DiskUsageDetail reads /system/df once: per category (images, containers,
+	// volumes, build cache) the total, what a prune could reclaim and the
+	// count. A figure Docker reports as unknown or negative is nil.
+	DiskUsageDetail(ctx context.Context) (DiskUsageDetail, error)
+	// PruneBuildCache removes the whole build cache (POST /build/prune?all=1,
+	// nothing else sent). An answer that cannot be read after Docker's 200 is a
+	// success with Complete false.
+	PruneBuildCache(ctx context.Context) (BuildCachePruneResult, error)
 }
 
 // Provider returns a Client for a profile, or ErrVMNotRunning,

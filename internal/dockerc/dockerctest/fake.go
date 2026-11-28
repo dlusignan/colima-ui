@@ -71,6 +71,11 @@ type Fake struct {
 	// ContainerPrune is the PruneContainers answer.
 	ContainerPrune dockerc.ContainerPruneResult
 
+	// DiskDetail is the DiskUsageDetail answer; BuildCachePrune the
+	// PruneBuildCache answer.
+	DiskDetail      dockerc.DiskUsageDetail
+	BuildCachePrune dockerc.BuildCachePruneResult
+
 	// Results of the image write methods.
 	ImageDetail  dockerc.ImageDetail
 	ImageRemoval dockerc.ImageRemoval
@@ -351,6 +356,14 @@ func (f *Fake) RemoveContainer(_ context.Context, id string) error {
 
 func (f *Fake) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
 	return zeroOnErr(f.ContainerPrune, f.record("PruneContainers"))
+}
+
+func (f *Fake) DiskUsageDetail(context.Context) (dockerc.DiskUsageDetail, error) {
+	return zeroOnErr(f.DiskDetail, f.record("DiskUsageDetail"))
+}
+
+func (f *Fake) PruneBuildCache(context.Context) (dockerc.BuildCachePruneResult, error) {
+	return zeroOnErr(f.BuildCachePrune, f.record("PruneBuildCache"))
 }
 
 // Provider implements dockerc.Provider. It records the profile of every For
