@@ -24,7 +24,10 @@ export function useContainerActionRunner(profile: string) {
     profile,
     section: 'containers',
     action: 'container-action',
-    mutationFn: ({ id, action }) => api.containerAction(profile, id, action),
+    mutationFn: ({ id, action }) =>
+      action === 'remove'
+        ? api.removeContainer(profile, id).then((r) => ({ changed: r.removed }))
+        : api.containerAction(profile, id, action),
     successTitle: ({ changed }, { action, name }) => containerActionTitle(action, name, changed),
     errorTitle: ({ action, name }) => `Could not ${action} ${name}`,
     describeError: describeContainerActionError,

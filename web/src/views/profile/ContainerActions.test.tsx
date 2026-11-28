@@ -50,16 +50,16 @@ const names = () => screen.queryAllByRole('button').map((b) => b.getAttribute('a
 
 describe('container actions', () => {
   it.each([
-    ['Exited (0) 3 minutes ago', 'exited', ['Start synthetic-web']],
-    ['Exited (137) 3 minutes ago', 'exited', ['Start synthetic-web']],
+    ['Exited (0) 3 minutes ago', 'exited', ['Start synthetic-web', 'Remove synthetic-web']],
+    ['Exited (137) 3 minutes ago', 'exited', ['Start synthetic-web', 'Remove synthetic-web']],
     ['Up 2 hours', 'running', ['Pause synthetic-web', 'Stop synthetic-web', 'Restart synthetic-web']],
     ['Up 2 hours (Paused)', 'paused', ['Unpause synthetic-web']],
-    ['Created', 'created', []],
-    ['Restarting (1) 5 seconds ago', 'restarting', []],
+    ['Created', 'created', ['Remove synthetic-web']],
+    ['Restarting (1) 5 seconds ago', 'restarting', ['Remove synthetic-web']],
   ])('status %s offers the right buttons', async (status, state, expected) => {
     setup([make({ status, state })])
     await screen.findByRole('table')
-    const found = names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Inspect'))
+    const found = names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Inspect') && !n.startsWith('Remove all'))
     expect(found).toEqual(expected)
     expect(screen.getByRole('button', { name: 'Inspect synthetic-web' })).toBeInTheDocument()
   })
@@ -67,7 +67,7 @@ describe('container actions', () => {
   it('offers no actions and no inspect for a row without a full id', async () => {
     setup([make({ fullId: '' })])
     await screen.findByRole('table')
-    expect(names().filter((n) => n && !n.startsWith('Logs'))).toEqual([])
+    expect(names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Remove all'))).toEqual([])
   })
 
   it.each([
@@ -187,7 +187,7 @@ describe('container groups', () => {
     ])
     await screen.findByRole('table')
     const h = headers()
-    expect(h.map((x) => x.textContent)).toEqual(['Running (2)', 'Stopped (3)'])
+    expect(h.map((x) => x.textContent)).toEqual(['Running (2)', 'Stopped (3)Remove all stopped'])
     expect(h.every((x) => x.getAttribute('colspan') === '9')).toBe(true)
     const [run, stop] = screen.getAllByRole('rowgroup').slice(1)
     expect(within(run).getByText('a-up')).toBeInTheDocument()
@@ -287,5 +287,167 @@ describe('port links', () => {
     expect(screen.queryByRole('link', { name: /443/ })).not.toBeInTheDocument()
     expect(screen.getByText('443/tcp')).toBeInTheDocument()
     expect(screen.getByText('5353:53/udp')).toBeInTheDocument()
+  })
+})
+
+const EXITED = { status: 'Exited (0) 1 minute ago', state: 'exited' }
+
+describe('container remove', () => {
+  function setupRemove(containers: Container[], panel: { busy?: boolean; unavailable?: boolean } = {}) {
+    const ctx = setup(containers, panel)
+    const remove = vi.spyOn(api, 'removeContainer')
+    return { ...ctx, remove }
+  }
+
+  it('is offered on stopped rows only, never on running or paused rows', async () => {
+    setupRemove([
+      make({ id: '1', fullId: '1'.repeat(64), name: 'up', status: 'Up 1 hour', state: 'running' }),
+      make({ id: '2', fullId: '2'.repeat(64), name: 'paused', status: 'Up 1 hour (Paused)', state: 'paused' }),
+      make({ id: '3', fullId: '3'.repeat(64), name: 'down', ...EXITED }),
+    ])
+    await screen.findByRole('table')
+    expect(screen.getByRole('button', { name: 'Remove down' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove up' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove paused' })).not.toBeInTheDocument()
+  })
+
+  it('confirms with Cancel focused, names the container, sends one request and refetches', async () => {
+    const { remove, get, user } = setupRemove([make(EXITED)])
+    remove.mockResolvedValue({ removed: true })
+    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Remove synthetic-web?')).toBeInTheDocument()
+    expect(within(dialog).getByText(/writable layer are deleted/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Anonymous volumes it used stay behind/)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(remove).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Remove synthetic-web' }))
+    const before = get.mock.calls.length
+    get.mockResolvedValue({ containers: [] })
+    await user.dblClick(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledWith('dev', FULL)
+    expect(await screen.findByText('Removed synthetic-web')).toBeInTheDocument()
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before))
+    expect(await screen.findByText('No containers.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [new ApiError(404, 'not_found', 'SECRET server text'), /already gone/],
+    [new ApiError(409, 'conflict', 'SECRET server text'), /refused to change/],
+    [new ApiError(409, 'invalid_state', 'SECRET server text'), /VM is not running/],
+  ])('shows a fixed error text and refetches (%#)', async (error, text) => {
+    const { remove, get, user } = setupRemove([make(EXITED)])
+    remove.mockRejectedValue(error)
+    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    const before = get.mock.calls.length
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+    expect((await screen.findAllByText(text))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it.each([
+    [{ busy: true }, 'A profile job is running.'],
+    [{ unavailable: true }, 'Colima is unavailable.'],
+  ])('disables Remove and Remove all stopped with a reason (%j)', async (panel, reason) => {
+    const { remove, user } = setupRemove([make(EXITED)], panel)
+    for (const name of ['Remove synthetic-web', 'Remove all stopped containers']) {
+      const button = await screen.findByRole('button', { name })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      await user.click(button)
+    }
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(1)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('passes axe with the remove dialog open', async () => {
+    const { user } = setupRemove([make(EXITED)])
+    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    await screen.findByRole('alertdialog')
+    await expectNoA11yViolations(document.body)
+  })
+})
+
+describe('remove all stopped', () => {
+  const B = 'b'.repeat(64)
+  const two = () => [
+    make({ id: '1', fullId: FULL, name: 'a-up', status: 'Up 1 hour', state: 'running' }),
+    make({ id: 'bbbbbbbbbbbb', fullId: B, name: 'b-down', ...EXITED }),
+  ]
+  const result = (over = {}) => ({
+    removed: ['bbbbbbbbbbbb'],
+    removedCount: 1,
+    truncated: false,
+    reclaimedBytes: 2048,
+    resultComplete: true,
+    ...over,
+  })
+
+  function setupPrune(containers: Container[]) {
+    const ctx = setup(containers)
+    const prune = vi.spyOn(api, 'pruneContainers')
+    return { ...ctx, prune }
+  }
+
+  it('has no button for an empty Stopped group', async () => {
+    setupPrune([make({ status: 'Up 1 hour', state: 'running' })])
+    await screen.findByRole('table')
+    expect(screen.queryByRole('button', { name: 'Remove all stopped containers' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the header spanning all columns and lists the known names', async () => {
+    const { prune, user } = setupPrune(two())
+    prune.mockResolvedValue(result())
+    await screen.findByRole('table')
+    const header = screen.getAllByRole('columnheader').find((h) => h.getAttribute('scope') === 'colgroup' && /Stopped/.test(h.textContent ?? ''))
+    expect(header).toHaveAttribute('colspan', '9')
+    await user.click(screen.getByRole('button', { name: 'Remove all stopped containers' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/every stopped container of this VM at the moment you confirm/)).toBeInTheDocument()
+    expect(within(within(dialog).getByRole('list', { name: 'Affected items' })).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['b-down'])
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+    await expectNoA11yViolations(document.body)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(prune).not.toHaveBeenCalled()
+  })
+
+  it('sends one request on a double confirm, toasts with names and refetches', async () => {
+    const { prune, get, user } = setupPrune(two())
+    prune.mockResolvedValue(result())
+    await user.click(await screen.findByRole('button', { name: 'Remove all stopped containers' }))
+    const before = get.mock.calls.length
+    await user.dblClick(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove all stopped' }))
+    expect(prune).toHaveBeenCalledTimes(1)
+    expect(prune).toHaveBeenCalledWith('dev')
+    expect(await screen.findByText('Removed 1 container, freed 2 KiB: b-down')).toBeInTheDocument()
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it.each([
+    ['falls back to the short id', result({ removed: ['cccccccccccc'] }), /Removed 1 container, freed .*: cccccccccccc$/],
+    ['says nothing was removed', result({ removed: [], removedCount: 0, reclaimedBytes: 0 }), /^No stopped containers were removed\.$/],
+    ['notes a truncated list', result({ removedCount: 1200, truncated: true }), /Removed 1200 containers.*\(not every container is listed\)/],
+    ['omits an unknown size', result({ reclaimedBytes: null }), /^Removed 1 container: b-down$/],
+    ['says the result is unknown', result({ resultComplete: false, removed: [], removedCount: null, reclaimedBytes: null }), /exact result is unknown/],
+  ])('toast %s', async (_n, res, text) => {
+    const { prune, user } = setupPrune(two())
+    prune.mockResolvedValue(res)
+    await user.click(await screen.findByRole('button', { name: 'Remove all stopped containers' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove all stopped' }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('shows a fixed error text', async () => {
+    const { prune, user } = setupPrune(two())
+    prune.mockRejectedValue(new ApiError(409, 'conflict', 'SECRET server text'))
+    await user.click(await screen.findByRole('button', { name: 'Remove all stopped containers' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove all stopped' }))
+    expect((await screen.findAllByText(/refused to change/))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
   })
 })

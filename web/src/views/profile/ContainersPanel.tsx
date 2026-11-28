@@ -3,6 +3,8 @@ import { ApiError } from '@/lib/api/client'
 import { ContainerActions } from './ContainerActions'
 import { useContainerActionRunner } from './useContainerActionRunner'
 import { useState } from 'react'
+import { RemoveStoppedButton } from './RemoveStoppedButton'
+import { useRemoveStopped } from './useRemoveStopped'
 import { ContainerInspectDialog } from './ContainerInspectDialog'
 import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
@@ -82,14 +84,17 @@ export function ContainersPanel({
 }) {
   const runner = useContainerActionRunner(profile.name)
   const [inspecting, setInspecting] = useState<string | null>(null)
+  const running = profile.status === 'running'
+  const query = useContainers(profile.name, running)
+  const list = query.data?.containers
+  const removeStopped = useRemoveStopped(profile.name, list ?? [])
   const actionsOff = unavailable
     ? 'Colima is unavailable.'
     : busy
       ? 'A profile job is running.'
-      : undefined
-  const running = profile.status === 'running'
-  const query = useContainers(profile.name, running)
-  const list = query.data?.containers
+      : removeStopped.pending
+        ? 'Removing the stopped containers.'
+        : undefined
 
   let body
   if (!running) {
@@ -132,7 +137,20 @@ export function ContainersPanel({
                 scope="colgroup"
                 className="px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground"
               >
-                {g.label} ({g.items.length})
+                <span className="flex flex-wrap items-start gap-3">
+                  <span className="py-0.5">
+                    {g.label} ({g.items.length})
+                  </span>
+                  {g.label === 'Stopped' && (
+                    <RemoveStoppedButton
+                      stopped={g.items}
+                      remove={removeStopped}
+                      disabledReason={
+                        unavailable ? 'Colima is unavailable.' : busy ? 'A profile job is running.' : runner.pending ? 'Another container action is running.' : undefined
+                      }
+                    />
+                  )}
+                </span>
               </th>
             </tr>
             {g.items.map((c) => {
