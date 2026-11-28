@@ -113,4 +113,14 @@ describe('useJobTracker', () => {
     await waitFor(() => expect(api.getJob).toHaveBeenCalled())
     expect(result.current.jobs.has('synthetic-a')).toBe(false)
   })
+
+  it('never reports a running Docker clean-up as the profile job', async () => {
+    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_c', action: 'docker-cleanup' }))
+    const { result } = renderHook(() => useJobTracker([profileFixture()]), {
+      wrapper: wrapperFor(createTestClient()),
+    })
+    act(() => result.current.adopt('synthetic-a', 'j_c'))
+    await waitFor(() => expect(api.getJob).toHaveBeenCalled())
+    expect(result.current.jobs.has('synthetic-a')).toBe(false)
+  })
 })

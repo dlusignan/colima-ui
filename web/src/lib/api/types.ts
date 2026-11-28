@@ -116,7 +116,8 @@ export interface KubernetesConfirmRequest {
  * What a job can be doing: a profile action, creating the profile (POST
  * /api/profiles, 3.17), or pulling an image (3.30; it never holds the profile's
  * start/stop slot, and its output is progress text rather than process output),
- * or clearing Colima's download cache (3.35; a global job with an empty profile).
+ * clearing Colima's download cache (3.35; a global job with an empty profile),
+ * or cleaning up Docker (3.45; a task job that never holds the profile slot).
  */
 export type JobAction =
   | ProfileAction
@@ -125,6 +126,7 @@ export type JobAction =
   | 'create'
   | 'image-pull'
   | 'cache-prune'
+  | 'docker-cleanup'
   | ComposeJobAccepted['action']
 export type JobState = 'running' | 'succeeded' | 'failed' | 'cancelled'
 
@@ -330,6 +332,26 @@ export interface DockerUsage {
   containers: DockerUsageCategory
   volumes: DockerUsageCategory
   buildCache: DockerUsageCategory
+}
+
+/** Answer of `GET /api/profiles/{name}/docker/cleanup` (docs/api.md 3.44). Counts only; bytes are null when unknown. */
+export interface DockerCleanupPreview {
+  containers: { count: number; bytes: number | null }
+  networks: { count: number }
+  images: { count: number; bytes: number | null }
+  buildCache: { bytes: number | null }
+}
+
+/** Body of `POST /api/profiles/{name}/docker/cleanup` (3.45). `confirm` must be `clean-up-docker`. */
+export interface DockerCleanupRequest {
+  confirm: string
+}
+
+/** The 202 answer of the Docker clean-up: a job to follow like start and stop. */
+export interface DockerCleanupAccepted extends JobRef {
+  action: 'docker-cleanup'
+  profile: string
+  state: 'running'
 }
 
 /** Body of `POST /api/profiles/{name}/docker/build-cache/prune`. */

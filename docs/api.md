@@ -129,7 +129,7 @@ For `422`, `details.fields` maps each rejected field name to a message. The volu
 
 ## 3. Routes
 
-There are 56 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 58 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -177,6 +177,8 @@ There are 56 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/containers/prune` | Remove every stopped container; needs a confirmation text (3.40) |
 | `GET` | `/api/profiles/{name}/docker/usage` | Docker disk usage per category with reclaimable figures (3.41) |
 | `POST` | `/api/profiles/{name}/docker/build-cache/prune` | Delete the whole build cache; needs a confirmation text (3.42) |
+| `GET` | `/api/profiles/{name}/docker/cleanup` | Preview what a Docker clean-up would remove now: stopped containers, unused networks, dangling images, build cache (3.44) |
+| `POST` | `/api/profiles/{name}/docker/cleanup` | Run the Docker clean-up as a job; needs a confirmation text (3.45) |
 | `GET` | `/api/profiles/{name}/actions` | Recent action log entries |
 | `GET` | `/api/profiles/{name}/ssh-config` | SSH settings of a profile's VM (3.31) |
 | `GET` | `/api/profiles/{name}/kubernetes` | Whether Kubernetes is enabled in a running profile's configuration (3.33) |
@@ -320,7 +322,7 @@ Response `200`:
 
 Fields:
 
-- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), `compose-start`, `compose-stop`, `compose-restart` or `compose-remove` (3.43), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull` or Compose job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
+- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), `compose-start`, `compose-stop`, `compose-restart` or `compose-remove` (3.43), `docker-cleanup` (3.45), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull`, `docker-cleanup` or Compose job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
 - `state`: `running`, `succeeded`, `failed` or `cancelled`.
 - `finishedAt` and `exitCode` are `null` while the job is running. `exitCode` is also `null` for a cancelled job whose process was killed.
 - `output` holds the captured lines in order. Each line has a per-job `seq` that starts at 1 and rises by 1. Lines keep their ANSI escape sequences.
@@ -519,7 +521,7 @@ Response `200`, newest first:
 }
 ```
 
-- `action` is a string such as `start`, `stop`, `restart`, `delete`, `create`, `config_change`, `docker.image.pull`, `docker.container.restart` or `kubernetes-reset`. Clients must tolerate new values. The `detail` of a Kubernetes row names the verb (`kubernetes reset`, `kubernetes stop: colima exited with status 1`); a reset or delete that was cancelled or failed after colima ran adds `; the cluster may be partly changed`, and one that never ran says `not run: profile was not running or Kubernetes is not enabled`.
+- `action` is a string such as `start`, `stop`, `restart`, `delete`, `create`, `config_change`, `docker.image.pull`, `docker.cleanup`, `docker.container.restart` or `kubernetes-reset`. Clients must tolerate new values. The `detail` of a Kubernetes row names the verb (`kubernetes reset`, `kubernetes stop: colima exited with status 1`); a reset or delete that was cancelled or failed after colima ran adds `; the cluster may be partly changed`, and one that never ran says `not run: profile was not running or Kubernetes is not enabled`.
 - `outcome` is `success`, `failed` or `cancelled`.
 - `detail` is a short string or `null`.
 - Entries carry no job id. Finished job output is not kept across a restart (see the C4 decisions table), so there is nothing to reopen.
@@ -1698,6 +1700,84 @@ Errors (before the job exists): the shared ones of 1.3, plus:
 | `503` | `shutting_down` | The backend is stopping and accepts no new jobs |
 
 Audit. The per-container rows of 3.36 and 3.39 (`docker.container.start`, `.stop`, `.remove`, with the short id and `changed=` or `removed=`) are written for every call the job makes, so the log reads the same whether a container was acted on alone or through its project. In addition one row `docker.compose.<verb>` (`start`, `stop`, `restart` or `remove`) is written when the job ends, with the outcome `success`, `failed` or `cancelled` and a detail of the project name and counts, such as `project=web started=3 skipped=1 failed=0 of 4`, or `project=web not run`. No label value other than the project name is ever logged: service names, dependency lists and Docker text stay out of the log.
+
+### 3.44 `GET /api/profiles/{name}/docker/cleanup`
+
+Token: yes. Request body: none. Previews what the Docker clean-up (3.45) would remove if it started right now. It only reads: no busy check (it works while a start or stop job runs), no action log row, and the browser is meant to fetch it when a screen opens, not on a timer. It makes four reads one after the other (the container list, the network list, the image list and the usage read of 3.41) and follows the profile, Docker client and error rules of 1.3 without the busy check and the log row. A failing read fails the whole answer, because a partial preview would understate the clean-up.
+
+Response `200`:
+
+```json
+{
+  "containers": { "count": 3, "bytes": 1048576 },
+  "networks": { "count": 2 },
+  "images": { "count": 4, "bytes": 402653184 },
+  "buildCache": { "bytes": 134217728 }
+}
+```
+
+Counts only, never names. Each figure follows what the matching prune selects:
+
+1. `containers.count` is the number of containers in the state `created`, `exited` or `dead`, which is what the container prune (3.40) removes; a running, paused or restarting container is not counted. `containers.bytes` is the writable-layer size of stopped containers (the `reclaimableBytes` of `containers` in 3.41).
+2. `networks.count` is the number of networks that no running, paused or restarting container is attached to, leaving out the predefined `bridge`, `host` and `none` and the `ingress` network (any letter case), which the network prune (3.25) never removes. The clean-up prunes containers first, so a network that only stopped containers (or containers in a state the container prune removes) are attached to is counted: it is removable once step 1 has run. A container in a state the server does not recognise counts as in use. Networks have no size.
+3. `images.count` is the number of images with no tag that no container uses, which is what the image prune with the filter `dangling=true` selects (3.29). `images.bytes` adds their listed sizes. The list counts shared layers in every image, so the figure is an upper bound. An image that only a stopped container uses becomes removable once step 1 of the clean-up has run, but it is not counted here, so the preview can understate. Tagged images are never counted.
+4. `buildCache.bytes` is the `reclaimableBytes` of the build cache in 3.41.
+
+A byte figure is `null` when it cannot be stated (the usage read has no value for it, an image size is negative or the sum would overflow a 64-bit integer). Volumes are not part of the preview and are never touched by the clean-up. The preview is a snapshot: the clean-up removes what exists when each step runs.
+
+Errors: `404 profile_not_found`, `409 invalid_state` (the VM is not running, or the profile does not use the Docker runtime), `502 docker_unavailable` (socket missing or not answering, Docker error, no answer in time, or an unreadable or oversize answer). The shared Docker error mapping also applies to a read: `409 conflict` and `422 invalid_request` are possible in principle if Docker answers a list with a refusal, though these lists do not normally do so. Docker's error text is never returned.
+
+### 3.45 `POST /api/profiles/{name}/docker/cleanup`
+
+Token: yes. Removes everything unused in one action: stopped containers, unused networks, dangling images and the build cache. **This deletes objects and cannot be undone**, so the request must carry a fixed confirmation text. The clean-up can take minutes, so it is a task job like an image pull (3.30): the route answers `202` at once and the client follows the job (3.5, 3.6 and section 5). The job holds no profile start, stop and restart slot.
+
+Request:
+
+```json
+{
+  "confirm": "clean-up-docker"
+}
+```
+
+- `confirm` must be exactly `clean-up-docker` (case-sensitive, no surrounding space, no other text such as the confirmation of another prune). An empty body, `{}`, a missing or `null` key and any other string answer `422 invalid_request` with `details.fields` holding `confirm`; Docker is not reached, no job exists and no log row is written. Any other key (`all`, `volumes`, `filters`, `force` and so on), a repeated key (also when written with escapes), a key in another letter case, a value of another type, trailing data and a non-object body are `400 bad_request`. The body is at most 1 KiB. Query parameters are ignored.
+- The profile rules of 1.3 apply before the job starts: `404`, `409 invalid_state` (VM not running, or not the Docker runtime) and the busy check.
+
+Response `202`:
+
+```json
+{
+  "jobId": "j_8f3a2c",
+  "action": "docker-cleanup",
+  "profile": "default",
+  "state": "running"
+}
+```
+
+The job runs these four steps in this order, and nothing else:
+
+1. The container prune (`POST /containers/prune`, 3.40): every stopped container.
+2. The network prune (`POST /networks/prune`, 3.25): every unused network; Docker keeps the predefined ones.
+3. The image prune with the filter `dangling=true` (3.29): untagged images that no container uses. Tagged images are never removed, and the call that would remove them is never made.
+4. The build cache prune (`POST /build/prune?all=1`, 3.42).
+
+Volumes are never touched: no volume call is made. Nothing is forced, and no step takes a filter or an option from the request.
+
+Output, in the job's `output` (compact text, never Docker's raw answer): per step a progress line (`Removing stopped containers...`, `Removing unused networks...`, `Removing dangling images...`, `Clearing the build cache...`) and then a result line, for example `Stopped containers: removed 2 containers, reclaimed 4096 bytes.`, `Unused networks: removed 1 networks.`, `Dangling images: removed 3 image entries, reclaimed 8192 bytes.` or `Build cache: removed 4 records, reclaimed 1024 bytes.`. When Docker ran a step but its answer could not be read, the line says `Stopped containers: unknown result.` (or names the unknown figure); it never claims zero. A failing step prints `<Step>: failed.` and a fixed reason (`Docker is not reachable.`, `Docker did not answer in time.`, `Docker refused the request.`, `Docker answered with an error.` or `The step failed.`), never Docker's own text, and the later steps still run.
+
+How it ends:
+
+1. All steps ran without a failure: `succeeded`, `exitCode` `0`, last line `Clean-up finished.`
+2. At least one step failed: `failed`, `exitCode` `1`, last line `Clean-up finished with errors. Failed: networks, images.` naming the steps (`containers`, `networks`, `images`, `buildcache`).
+3. The job was cancelled (3.6): `cancelled`, `exitCode` `null`, last line `Clean-up cancelled. Steps already finished stay done, and the step that was running may have removed some objects.` Cancel is checked between steps, and it also cancels the Docker call in flight. A cancel that arrives after the last step has finished and no step failed changes nothing: the job is `succeeded`. A backend shutdown cancels and awaits a running clean-up like any job. The same holds when a step had already failed and the cancel arrives after the last step: the job is `cancelled`, the closing line is the cancelled one and the row is `cancelled`, with the failed step still shown as `failed` in its detail. A step that panics after a cancel ends the same way.
+
+Limits and refusals:
+
+1. One clean-up at a time per profile: a second request answers `409 conflict` with `details.jobId` of the running one. Another profile has its own.
+2. While a start, stop, restart, create, update, delete or Kubernetes job runs on the profile the request answers `409 profile_busy` (with `details.jobId`). The route checks it first and the manager checks it again under its own lock when it reserves the job, so a start that begins in between is refused too.
+3. A profile delete (3.32) is refused with `task_running` while a clean-up runs on that profile. A start, stop or restart is not refused: a clean-up that loses its VM reports the steps that could not reach Docker as failed.
+4. `503 shutting_down` when the backend is stopping.
+
+Audit: exactly one action log row `docker.cleanup` per job, written by the job when it ends (the log recorder skips this action, and the route writes none, so there is no duplicate). The outcome is `success`, `failed` or `cancelled`. The detail holds the step counts as fixed words and numbers: `containers=2 networks=1 images=3 buildcache=4`, where each value is the count Docker reported, `unknown` (the step ran or was in flight when the job ended, so its result is not known), `failed` or `skipped` (the step never started). The existing per-prune rows (`docker.container.prune`, `docker.buildcache.prune` and the others) are not written by this job. A job whose task panicked ends `failed` and its row says so.
 
 ## 4. Routes that do not exist
 

@@ -35,3 +35,18 @@ func TestCachePruneRowsAreGlobalAndHonest(t *testing.T) {
 		t.Fatal("running job mapped")
 	}
 }
+
+// A Docker clean-up writes its own row (with the step counts), so the recorder
+// must not add a second one when the job finishes.
+func TestRecorderSkipsDockerCleanupJobs(t *testing.T) {
+	sink := &fakeSink{}
+	r := New(sink)
+	s := summary(operations.ActionDockerCleanup, operations.StateSucceeded, intp(0))
+	r.JobFinished(s)
+	if err := r.Close(ctxT(t)); err != nil {
+		t.Fatal(err)
+	}
+	if rows := sink.snapshot(); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}

@@ -19,6 +19,7 @@ const PROGRESS: Record<JobAction, string> = {
   create: 'creating',
   'image-pull': 'pulling',
   'cache-prune': 'clearing the cache',
+  'docker-cleanup': 'cleaning up Docker',
   'compose-start': 'starting a project',
   'compose-stop': 'stopping a project',
   'compose-restart': 'restarting a project',

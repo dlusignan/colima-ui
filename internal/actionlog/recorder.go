@@ -102,6 +102,10 @@ func (r *Recorder) JobOutput(operations.JobLine) {}
 
 // JobFinished implements operations.Observer. It never blocks.
 func (r *Recorder) JobFinished(s operations.JobSummary) {
+	// A Docker clean-up writes its own row, which carries the step counts.
+	if s.Action == operations.ActionDockerCleanup {
+		return
+	}
 	e, ok := entryForJob(s)
 	if !ok {
 		r.log.Warn("action log: job finished in a non-final state", "profile", s.Profile, "action", string(s.Action))

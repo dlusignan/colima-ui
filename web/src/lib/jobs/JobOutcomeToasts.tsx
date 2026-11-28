@@ -14,6 +14,7 @@ const ACTION_LABEL: Record<string, string> = {
   'compose-restart': 'project restart',
   'compose-remove': 'project remove',
   'cache-prune': 'download cache clear',
+  'docker-cleanup': 'docker clean-up',
   'kubernetes-start': 'kubernetes start',
   'kubernetes-stop': 'kubernetes stop',
   'kubernetes-reset': 'kubernetes reset',
