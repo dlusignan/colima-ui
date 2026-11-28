@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
-import { useEventStreamContext } from './eventStreamContext'
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
+import { EventStreamContext, useEventStreamContext } from './eventStreamContext'
 import { EMPTY_JOB } from './stores'
 import type {
   ConnectionState,
@@ -13,6 +13,21 @@ import type {
 export function useConnectionState(): ConnectionState {
   const { client } = useEventStreamContext()
   return useSyncExternalStore(client.onStateChange.bind(client), () => client.getState())
+}
+
+const noopSubscribe = () => () => {}
+
+/**
+ * True while the stream is open. Unlike the other hooks it also works outside
+ * a provider (it answers false), so a data hook can slow its polling down
+ * without forcing every caller to mount the stream.
+ */
+export function useStreamConnected(): boolean {
+  const client = useContext(EventStreamContext)?.client
+  return useSyncExternalStore(
+    client ? client.onStateChange.bind(client) : noopSubscribe,
+    () => client?.getState() === 'open',
+  )
 }
 
 /** Rises on every reconnect. Use it as a "refetch after reconnect" dependency. */

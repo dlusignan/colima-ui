@@ -87,7 +87,7 @@ export function createFakeEventStream(): FakeEventStream {
         if (e.type !== type) continue
         const f = e.filter
         if (f?.profile !== undefined && p.profile !== f.profile) continue
-        if (f?.jobId !== undefined && type !== 'metric' && p.jobId !== f.jobId) continue
+        if (f?.jobId !== undefined && type.startsWith('job.') && p.jobId !== f.jobId) continue
         if (f?.scope !== undefined && type === 'metric' && p.scope !== f.scope) continue
         e.listener(event as never)
       }

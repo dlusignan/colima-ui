@@ -4,6 +4,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { ShortcutsDialog } from '@/components/ShortcutsDialog'
 import { useTheme } from '@/lib/theme'
 import { JobOutcomeToasts } from '@/lib/jobs/JobOutcomeToasts'
+import { CrashToasts } from '@/lib/events/CrashToasts'
 import { EventStreamProvider } from '@/lib/events/EventStreamProvider'
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
@@ -46,6 +47,7 @@ export function Layout() {
             <EventStreamProvider>
               <CreateProfileProvider>
                 <JobOutcomeToasts />
+                <CrashToasts />
                 <CommandPalette onOpenHelp={() => setHelpOpen(true)} />
                 <ErrorBoundary key={pathname}>
                   <Outlet />
