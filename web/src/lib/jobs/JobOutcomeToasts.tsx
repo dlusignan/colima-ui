@@ -9,6 +9,10 @@ import { logPath } from '@/views/log/logPath'
 /** Names that read better than the API's action keys. */
 const ACTION_LABEL: Record<string, string> = {
   'image-pull': 'image pull',
+  'compose-start': 'project start',
+  'compose-stop': 'project stop',
+  'compose-restart': 'project restart',
+  'compose-remove': 'project remove',
   'cache-prune': 'download cache clear',
   'kubernetes-start': 'kubernetes start',
   'kubernetes-stop': 'kubernetes stop',

@@ -38,6 +38,8 @@ import type {
   ProfileCreated,
   ProfileList,
   NetworkDetail,
+  ComposeJobAccepted,
+  ComposeVerb,
   NetworkPruneResult,
   VolumeDetail,
   VolumeList,
@@ -51,6 +53,9 @@ export const PRUNE_VOLUMES_CONFIRMATION = 'delete-unused-volumes'
 
 /** The fixed text `POST .../containers/prune` requires in `confirm` (docs/api.md 3.40). */
 export const PRUNE_CONTAINERS_CONFIRMATION = 'delete-stopped-containers'
+
+/** The fixed text `POST .../compose/{project}/remove` requires in `confirm` (docs/api.md 3.43). */
+export const REMOVE_PROJECT_CONFIRMATION = 'remove-project'
 
 /** The fixed text `POST .../networks/prune` requires in `confirm` (docs/api.md 3.25). */
 export const PRUNE_NETWORKS_CONFIRMATION = 'delete-unused-networks'
@@ -153,6 +158,15 @@ export const api = {
   pruneContainers: (name: string) =>
     request<ContainerPruneResult>('POST', `/api/profiles/${enc(name)}/containers/prune`, {
       body: { confirm: PRUNE_CONTAINERS_CONFIRMATION },
+    }),
+  /**
+   * Starts a project job (docs/api.md 3.43): the server resolves the project's containers itself, the client
+   * names only the project. 202 with a job to follow; 409 `conflict` carries the running job in `details.jobId`.
+   * Remove sends the fixed confirm text, never typed.
+   */
+  composeProject: (name: string, project: string, verb: ComposeVerb) =>
+    request<ComposeJobAccepted>('POST', `/api/profiles/${enc(name)}/compose/${enc(project)}/${verb}`, {
+      ...(verb === 'remove' && { body: { confirm: REMOVE_PROJECT_CONFIRMATION } }),
     }),
   getContainer: (name: string, id: string, signal?: AbortSignal) =>
     request<ContainerDetail>('GET', `/api/profiles/${enc(name)}/containers/${enc(id)}`, { signal }),

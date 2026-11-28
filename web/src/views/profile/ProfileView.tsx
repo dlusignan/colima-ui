@@ -34,6 +34,10 @@ const PROGRESS: Record<JobAction, string> = {
   create: 'creating',
   'image-pull': 'pulling',
   'cache-prune': 'clearing the cache',
+  'compose-start': 'starting a project',
+  'compose-stop': 'stopping a project',
+  'compose-restart': 'restarting a project',
+  'compose-remove': 'removing a project',
 }
 
 function listErrorText(error: unknown): string {
