@@ -86,6 +86,13 @@ describe('JobOutcomeToasts', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('default: image pull cancelled')
   })
 
+  it('names a Compose project job in plain words', async () => {
+    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_pr', action: 'compose-restart' }))
+    const { stream } = setup()
+    await emit(stream, finished({ jobId: 'j_pr', state: 'succeeded' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('default: project restart succeeded')
+  })
+
   it('names a global cache clear without a profile prefix or a log link', async () => {
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_c', profile: '', action: 'cache-prune' }))
     const { stream } = setup()

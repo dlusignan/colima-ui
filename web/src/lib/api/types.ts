@@ -125,6 +125,7 @@ export type JobAction =
   | 'create'
   | 'image-pull'
   | 'cache-prune'
+  | ComposeJobAccepted['action']
 export type JobState = 'running' | 'succeeded' | 'failed' | 'cancelled'
 
 export interface JobOutputLine {
@@ -267,10 +268,12 @@ export interface CachePruneAccepted extends JobRef {
   state: 'running'
 }
 
+/** The four project verbs of docs/api.md 3.43. */
+export type ComposeVerb = 'start' | 'stop' | 'restart' | 'remove'
+
 /**
- * The 202 answer of a Compose project job (docs/api.md 3.41): a task job to
- * follow like an image pull. Its `action` is not part of `JobAction` yet; the
- * screen that starts these jobs adds it.
+ * The 202 answer of a Compose project job (docs/api.md 3.43): a task job to
+ * follow like an image pull.
  */
 export interface ComposeJobAccepted extends JobRef {
   action: 'compose-start' | 'compose-stop' | 'compose-restart' | 'compose-remove'
