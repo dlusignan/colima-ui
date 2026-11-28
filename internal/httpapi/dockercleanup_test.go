@@ -191,7 +191,8 @@ func TestDockerCleanupPreviewCountsEachCategory(t *testing.T) {
 	}
 	e.fake.NetworkList = []dockerc.Network{
 		{Name: "bridge"}, {Name: "host"}, {Name: "none"}, {Name: "Bridge"}, {Name: "ingress"},
-		{Name: "unused-one"}, {Name: "unused-two"}, {Name: "used", Containers: 1},
+		{Name: "unused-one"}, {Name: "unused-two"}, {Name: "used", Containers: 1, ActiveContainers: 1},
+		{Name: "stopped-only", Containers: 2}, // only stopped containers: pruned first, so removable
 	}
 	e.fake.ImageList = []dockerc.Image{
 		{ID: "a1", SizeBytes: 100},                                    // dangling
@@ -211,7 +212,7 @@ func TestDockerCleanupPreviewCountsEachCategory(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 	got := strings.TrimSpace(rec.Body.String())
-	want := `{"containers":{"count":3,"bytes":2048},"networks":{"count":2},"images":{"count":2,"bytes":150},"buildCache":{"bytes":777}}`
+	want := `{"containers":{"count":3,"bytes":2048},"networks":{"count":3},"images":{"count":2,"bytes":150},"buildCache":{"bytes":777}}`
 	if got != want {
 		t.Fatalf("body = %s\nwant   %s", got, want)
 	}
@@ -729,4 +730,53 @@ func (e *cleanEnv) taskCount() int {
 		return 1
 	}
 	return 0
+}
+
+// Failures followed by a cancel end the job cancelled, and the closing line, the
+// row and the state all say cancelled (the row keeps the failed word).
+func TestDockerCleanupFailureThenCancelAgrees(t *testing.T) {
+	e := newCleanEnv(t)
+	e.happyData()
+	e.fake.FailWith("PruneContainers", dockerc.ErrDockerUnavailable)
+	started := make(chan struct{}, 1)
+	e.fake.PruneHook = func(ctx context.Context, method string) error {
+		if method == "PruneBuildCache" {
+			started <- struct{}{}
+			<-ctx.Done() // finishes fine although cancelled meanwhile
+		}
+		return nil
+	}
+	id := e.accepted(t)
+	<-started
+	go call(t, e.h, "POST", "/api/jobs/"+id+"/cancel", "")
+	j := e.waitState(t, id, "cancelled")
+	lines := outputLines(j)
+	if lines[len(lines)-1] != cleanupCancelledLine {
+		t.Fatalf("closing line = %q", lines[len(lines)-1])
+	}
+	if rows := e.rows(t, 1); rows[0] != "docker.cleanup|cancelled|containers=failed networks=1 images=3 buildcache=4|synthetic-a" {
+		t.Fatalf("rows = %q", rows)
+	}
+}
+
+// A panic after a cancel ends the job cancelled, and the row agrees.
+func TestDockerCleanupPanicAfterCancelAgrees(t *testing.T) {
+	e := newCleanEnv(t)
+	started := make(chan struct{}, 1)
+	e.fake.PruneHook = func(ctx context.Context, method string) error {
+		started <- struct{}{}
+		<-ctx.Done()
+		panic("boom")
+	}
+	id := e.accepted(t)
+	<-started
+	go call(t, e.h, "POST", "/api/jobs/"+id+"/cancel", "")
+	j := e.waitState(t, id, "cancelled")
+	lines := outputLines(j)
+	if lines[len(lines)-1] != cleanupCancelledLine {
+		t.Fatalf("closing line = %q", lines[len(lines)-1])
+	}
+	if rows := e.rows(t, 1); rows[0] != "docker.cleanup|cancelled|containers=unknown networks=skipped images=skipped buildcache=skipped|synthetic-a" {
+		t.Fatalf("rows = %q", rows)
+	}
 }

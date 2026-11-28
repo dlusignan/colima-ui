@@ -57,6 +57,11 @@ type Network struct {
 	Scope      string
 	Internal   bool
 	Containers int // containers, running or not, attached to it
+	// ActiveContainers counts the attached containers a container prune would
+	// NOT remove: any state but created, exited and dead (an unknown or empty
+	// state counts as active). A network with Containers > 0 and
+	// ActiveContainers 0 becomes unused once the stopped containers are gone.
+	ActiveContainers int
 }
 
 // Port is one port entry of a container. An empty HostIP and a zero HostPort

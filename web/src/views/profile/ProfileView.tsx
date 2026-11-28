@@ -35,6 +35,10 @@ const PROGRESS: Record<JobAction, string> = {
   'image-pull': 'pulling',
   'cache-prune': 'clearing the cache',
   'docker-cleanup': 'cleaning up Docker',
+  'compose-start': 'starting a project',
+  'compose-stop': 'stopping a project',
+  'compose-restart': 'restarting a project',
+  'compose-remove': 'removing a project',
 }
 
 function listErrorText(error: unknown): string {

@@ -1719,13 +1719,13 @@ Response `200`:
 Counts only, never names. Each figure follows what the matching prune selects:
 
 1. `containers.count` is the number of containers in the state `created`, `exited` or `dead`, which is what the container prune (3.40) removes; a running, paused or restarting container is not counted. `containers.bytes` is the writable-layer size of stopped containers (the `reclaimableBytes` of `containers` in 3.41).
-2. `networks.count` is the number of networks that no container is attached to, leaving out the predefined `bridge`, `host` and `none` and the `ingress` network (any letter case), which the network prune (3.25) never removes. Networks have no size.
+2. `networks.count` is the number of networks that no running, paused or restarting container is attached to, leaving out the predefined `bridge`, `host` and `none` and the `ingress` network (any letter case), which the network prune (3.25) never removes. The clean-up prunes containers first, so a network that only stopped containers (or containers in a state the container prune removes) are attached to is counted: it is removable once step 1 has run. A container in a state the server does not recognise counts as in use. Networks have no size.
 3. `images.count` is the number of images with no tag that no container uses, which is what the image prune with the filter `dangling=true` selects (3.29). `images.bytes` adds their listed sizes. The list counts shared layers in every image, so the figure is an upper bound. An image that only a stopped container uses becomes removable once step 1 of the clean-up has run, but it is not counted here, so the preview can understate. Tagged images are never counted.
 4. `buildCache.bytes` is the `reclaimableBytes` of the build cache in 3.41.
 
 A byte figure is `null` when it cannot be stated (the usage read has no value for it, an image size is negative or the sum would overflow a 64-bit integer). Volumes are not part of the preview and are never touched by the clean-up. The preview is a snapshot: the clean-up removes what exists when each step runs.
 
-Errors: `404 profile_not_found`, `409 invalid_state` (the VM is not running, or the profile does not use the Docker runtime), `502 docker_unavailable` (socket missing or not answering, Docker error, no answer in time, or an unreadable or oversize answer). Docker's error text is never returned.
+Errors: `404 profile_not_found`, `409 invalid_state` (the VM is not running, or the profile does not use the Docker runtime), `502 docker_unavailable` (socket missing or not answering, Docker error, no answer in time, or an unreadable or oversize answer). The shared Docker error mapping also applies to a read: `409 conflict` and `422 invalid_request` are possible in principle if Docker answers a list with a refusal, though these lists do not normally do so. Docker's error text is never returned.
 
 ### 3.45 `POST /api/profiles/{name}/docker/cleanup`
 
@@ -1768,7 +1768,7 @@ How it ends:
 
 1. All steps ran without a failure: `succeeded`, `exitCode` `0`, last line `Clean-up finished.`
 2. At least one step failed: `failed`, `exitCode` `1`, last line `Clean-up finished with errors. Failed: networks, images.` naming the steps (`containers`, `networks`, `images`, `buildcache`).
-3. The job was cancelled (3.6): `cancelled`, `exitCode` `null`, last line `Clean-up cancelled. Steps already finished stay done, and the step that was running may have removed some objects.` Cancel is checked between steps, and it also cancels the Docker call in flight. A cancel that arrives after the last step has finished changes nothing: the job is `succeeded`. A backend shutdown cancels and awaits a running clean-up like any job.
+3. The job was cancelled (3.6): `cancelled`, `exitCode` `null`, last line `Clean-up cancelled. Steps already finished stay done, and the step that was running may have removed some objects.` Cancel is checked between steps, and it also cancels the Docker call in flight. A cancel that arrives after the last step has finished and no step failed changes nothing: the job is `succeeded`. A backend shutdown cancels and awaits a running clean-up like any job. The same holds when a step had already failed and the cancel arrives after the last step: the job is `cancelled`, the closing line is the cancelled one and the row is `cancelled`, with the failed step still shown as `failed` in its detail. A step that panics after a cancel ends the same way.
 
 Limits and refusals:
 

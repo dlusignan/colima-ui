@@ -2,7 +2,10 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api/client'
 import { ContainerActions } from './ContainerActions'
 import { useContainerActionRunner } from './useContainerActionRunner'
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
+import { ComposeBanner } from './ComposeBanner'
+import { ComposeProjectButtons } from './ComposeProjectButtons'
+import { useComposeJobs } from './useComposeJobs'
 import { RemoveStoppedButton } from './RemoveStoppedButton'
 import { useRemoveStopped } from './useRemoveStopped'
 import { ContainerInspectDialog } from './ContainerInspectDialog'
@@ -48,6 +51,32 @@ function splitGroups(list: Container[]) {
   return { live, stopped }
 }
 
+interface ProjectGroup {
+  project: string
+  items: Container[]
+}
+
+/**
+ * Splits a table's rows into Compose projects (alphabetical; containers by service, then name) and the rest,
+ * which keep their order and get no sub-header.
+ */
+function groupByProject(items: Container[]): { projects: ProjectGroup[]; loose: Container[] } {
+  const byProject = new Map<string, Container[]>()
+  const loose: Container[] = []
+  for (const c of items) {
+    if (c.composeProject === '') loose.push(c)
+    else byProject.set(c.composeProject, [...(byProject.get(c.composeProject) ?? []), c])
+  }
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+  const projects = [...byProject.entries()]
+    .sort(([a], [b]) => cmp(a, b))
+    .map(([project, list]) => ({
+      project,
+      items: [...list].sort((a, b) => cmp(a.composeService, b.composeService) || cmp(a.name, b.name)),
+    }))
+  return { projects, loose }
+}
+
 /** One port line; a published TCP host port links to localhost in a new tab, an exposed-only port stays text. */
 function PortLabel({ label, ports }: { label: string; ports: ContainerPort[] }) {
   const url = portUrl(label, ports)
@@ -77,15 +106,19 @@ function ContainerGroup({
   items,
   profileName,
   renderRow,
+  renderProjectHeader,
   headingAction,
 }: {
   label: 'Running' | 'Stopped'
   items: Container[]
   profileName: string
   renderRow: (c: Container) => ReactNode
+  /** The sub-header content of one Compose project of this table (the row spans every column). */
+  renderProjectHeader: (project: string, items: Container[]) => ReactNode
   headingAction?: ReactNode
 }) {
   const id = `containers-${label.toLowerCase()}-heading`
+  const { projects, loose } = groupByProject(items)
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-3">
@@ -121,7 +154,27 @@ function ContainerGroup({
                 </td>
               </tr>
             ) : (
-              items.map(renderRow)
+              <>
+                {projects.map((g) => (
+                  <Fragment key={g.project}>
+                    <tr className="border-b border-border bg-muted/40">
+                      <td colSpan={COLUMNS.length} className="px-3 py-2">
+                        <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                          <span className="font-medium">
+                            Project <span className="font-mono">{g.project}</span>{' '}
+                            <span className="text-muted-foreground">
+                              ({g.items.length} {g.items.length === 1 ? 'container' : 'containers'})
+                            </span>
+                          </span>
+                          {renderProjectHeader(g.project, g.items)}
+                        </div>
+                      </td>
+                    </tr>
+                    {g.items.map(renderRow)}
+                  </Fragment>
+                ))}
+                {loose.map(renderRow)}
+              </>
             )}
           </tbody>
         </table>
@@ -148,6 +201,7 @@ export function ContainersPanel({
   const query = useContainers(profile.name, running)
   const list = query.data?.containers
   const removeStopped = useRemoveStopped(profile.name, list ?? [])
+  const compose = useComposeJobs(profile.name)
   const actionsOff = unavailable
     ? 'Colima is unavailable.'
     : busy
@@ -155,6 +209,17 @@ export function ContainersPanel({
       : removeStopped.pending
         ? 'Removing the stopped containers.'
         : undefined
+
+  const projectHeader = (mode: 'running' | 'stopped', reason: string | undefined) => (project: string, here: Container[]) => (
+    <ComposeProjectButtons
+      project={project}
+      mode={mode}
+      here={here}
+      all={(list ?? []).filter((c) => c.composeProject === project)}
+      run={compose.run}
+      disabledReason={compose.busyProjects.has(project) ? 'A job is running on this project.' : reason}
+    />
+  )
 
   const renderRow = (c: Container) => {
     const health = containerHealth(c.status, c.state)
@@ -236,11 +301,19 @@ export function ContainersPanel({
           : undefined
     body = (
       <div className="flex flex-col gap-4">
-        <ContainerGroup label="Running" items={live} renderRow={renderRow} profileName={profile.name} />
+        <ComposeBanner profile={profile.name} jobs={compose.running} onCancel={compose.cancel} />
+        <ContainerGroup
+          label="Running"
+          items={live}
+          renderRow={renderRow}
+          renderProjectHeader={projectHeader('running', stoppedReason)}
+          profileName={profile.name}
+        />
         <ContainerGroup
           label="Stopped"
           items={stopped}
           renderRow={renderRow}
+          renderProjectHeader={projectHeader('stopped', stoppedReason)}
           profileName={profile.name}
           headingAction={
             stopped.length > 0 && <RemoveStoppedButton stopped={stopped} remove={removeStopped} disabledReason={stoppedReason} />

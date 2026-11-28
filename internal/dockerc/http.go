@@ -513,6 +513,7 @@ func (c *httpClient) Networks(ctx context.Context) ([]Network, error) {
 		return nil, remapNotFound(err)
 	}
 	var rawContainers []struct {
+		State           string `json:"State"`
 		NetworkSettings *struct {
 			Networks map[string]struct {
 				NetworkID string `json:"NetworkID"`
@@ -523,15 +524,21 @@ func (c *httpClient) Networks(ctx context.Context) ([]Network, error) {
 		return nil, remapNotFound(err)
 	}
 	uses := make(map[string]int)
+	active := make(map[string]int)
 	for _, ct := range rawContainers {
 		if ct.NetworkSettings == nil {
 			continue
 		}
+		stopped := ct.State == "created" || ct.State == "exited" || ct.State == "dead"
+
 		seen := make(map[string]bool, len(ct.NetworkSettings.Networks))
 		for _, n := range ct.NetworkSettings.Networks {
 			if n.NetworkID != "" && !seen[n.NetworkID] {
 				seen[n.NetworkID] = true
 				uses[n.NetworkID]++
+				if !stopped {
+					active[n.NetworkID]++
+				}
 			}
 		}
 	}
@@ -539,7 +546,7 @@ func (c *httpClient) Networks(ctx context.Context) ([]Network, error) {
 	for _, r := range rawNets {
 		out = append(out, Network{
 			ID: shortID(r.ID), Name: r.Name, Driver: r.Driver, Scope: r.Scope,
-			Internal: r.Internal, Containers: uses[r.ID],
+			Internal: r.Internal, Containers: uses[r.ID], ActiveContainers: active[r.ID],
 		})
 	}
 	return out, nil

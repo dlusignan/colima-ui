@@ -221,8 +221,8 @@ func TestNetworksCountFromContainerNetworkID(t *testing.T) {
 			 {"Id":"short","Name":"none","Driver":"null","Scope":"local"}]`))
 		case "/v1.41/containers/json":
 			w.Write([]byte(`[
-			 {"NetworkSettings":{"Networks":{"bridge":{"NetworkID":"9d1c0a47be12aaaaaaaa"}}}},
-			 {"NetworkSettings":{"Networks":{"bridge":{"NetworkID":"9d1c0a47be12aaaaaaaa"},"backend":{"NetworkID":"1111111111112222"}}}},
+			 {"State":"running","NetworkSettings":{"Networks":{"bridge":{"NetworkID":"9d1c0a47be12aaaaaaaa"}}}},
+			 {"State":"exited","NetworkSettings":{"Networks":{"bridge":{"NetworkID":"9d1c0a47be12aaaaaaaa"},"backend":{"NetworkID":"1111111111112222"}}}},
 			 {"NetworkSettings":null},
 			 {}]`))
 		default:
@@ -235,6 +235,9 @@ func TestNetworksCountFromContainerNetworkID(t *testing.T) {
 	}
 	if nets[0].ID != "9d1c0a47be12" || nets[0].Containers != 2 || nets[0].Internal || nets[0].Scope != "local" {
 		t.Fatalf("bridge %+v", nets[0])
+	}
+	if nets[0].ActiveContainers != 1 || nets[1].ActiveContainers != 0 {
+		t.Fatalf("active counts: bridge %d (want 1), backend %d (want 0, only a stopped container)", nets[0].ActiveContainers, nets[1].ActiveContainers)
 	}
 	if nets[1].ID != "111111111111" || nets[1].Containers != 1 || !nets[1].Internal {
 		t.Fatalf("backend %+v", nets[1])

@@ -103,8 +103,10 @@ func sumKnown(sizes []int64) *int64 {
 //  1. Containers: created, exited and dead ones (what the container prune
 //     removes); bytes are the writable layers of stopped containers from the
 //     usage read.
-//  2. Networks: user networks no container is attached to (the predefined
-//     bridge, host and none and the ingress network are never pruned).
+//  2. Networks: user networks that no running, paused or restarting container
+//     is attached to (the predefined bridge, host and none and the ingress
+//     network are never pruned). Containers a prune removes first do not count,
+//     so a network only stopped containers use is included.
 //  3. Images: untagged images no container uses, which is what the prune with
 //     dangling=true selects; bytes add their listed sizes, which count shared
 //     layers in every image, so the figure is an upper bound. An image only a
@@ -142,7 +144,9 @@ func (c *cleanupRoutes) preview(w http.ResponseWriter, r *http.Request) error {
 				}
 				res.Containers.Bytes = usage.Containers.ReclaimableBytes
 				for _, n := range nets {
-					if n.Containers == 0 && !dockerc.ReservedNetworkName(n.Name) {
+					// The job prunes containers first, so only an attached
+					// container the container prune keeps makes a network used.
+					if n.ActiveContainers == 0 && !dockerc.ReservedNetworkName(n.Name) {
 						res.Networks.Count++
 					}
 				}
@@ -312,13 +316,21 @@ func cleanupTask(c dockerc.Client, audit ActionRecorder, profile string) operati
 			words[i] = cleanupAuditSkipped
 		}
 		outcome := auditFailed // what a panic leaves behind
+		finished := false
 		defer func() {
+			if !finished && ctx.Err() != nil {
+				// A panic after a cancel: the job ends cancelled, so the output
+				// and the row must say so too.
+				emit(cleanupCancelledLine)
+				outcome = "cancelled"
+			}
 			recordCleanup(audit, profile, outcome, steps, words)
 		}()
 
 		var failed []string
 		for i, s := range steps {
 			if ctx.Err() != nil {
+				finished = true
 				emit(cleanupCancelledLine)
 				outcome = "cancelled"
 				return fmt.Errorf("clean-up cancelled: %w", ctx.Err())
@@ -333,6 +345,7 @@ func cleanupTask(c dockerc.Client, audit ActionRecorder, profile string) operati
 					words[i] = strconv.Itoa(*res.count)
 				}
 			case ctx.Err() != nil:
+				finished = true
 				emit(cleanupCancelledLine)
 				outcome = "cancelled"
 				return fmt.Errorf("clean-up cancelled: %w", ctx.Err())
@@ -346,9 +359,19 @@ func cleanupTask(c dockerc.Client, audit ActionRecorder, profile string) operati
 		// every step ran, so the job reports what happened (like a cancel
 		// that races a clean exit anywhere else in the manager).
 		if len(failed) > 0 {
+			finished = true
+			if ctx.Err() != nil {
+				// Failures and a cancel: the job state is cancelled (the
+				// manager reads the cancel request), so the line, the row and
+				// the state agree. The row still shows which steps failed.
+				emit(cleanupCancelledLine)
+				outcome = "cancelled"
+				return fmt.Errorf("clean-up cancelled: %w", ctx.Err())
+			}
 			emit("Clean-up finished with errors. Failed: " + strings.Join(failed, ", ") + ".")
 			return errors.New("clean-up: a step failed")
 		}
+		finished = true
 		emit(cleanupDoneLine)
 		outcome = auditSuccess
 		return nil
