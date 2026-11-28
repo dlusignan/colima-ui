@@ -94,18 +94,3 @@ func TestListenFallsBackWhenBusy(t *testing.T) {
 		t.Fatalf("got %s, busy port %s", got, strconv.Itoa(port))
 	}
 }
-
-func TestPageHasSRIAndPrintCSS(t *testing.T) {
-	p := string(page)
-	for _, s := range []string{"marked@12.0.2", "mermaid@10.9.1", "@media print", "A4 landscape", "colgroup"} {
-		if !strings.Contains(p, s) {
-			t.Errorf("page missing %q", s)
-		}
-	}
-	if n := strings.Count(p, `integrity="sha384-`); n != 2 {
-		t.Errorf("integrity attrs: %d", n)
-	}
-	if n := strings.Count(p, `crossorigin="anonymous"`); n != 2 {
-		t.Errorf("crossorigin attrs: %d", n)
-	}
-}

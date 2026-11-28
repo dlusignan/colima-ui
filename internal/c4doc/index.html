@@ -66,7 +66,7 @@
 (async () => {
   const doc = document.getElementById('doc');
   try {
-    const md = await (await fetch('/C4_Architecture.md', {cache:'no-store'})).text();
+    const md = await (await fetch('__DOC_URL__', {cache:'no-store'})).text();
     const renderer = new marked.Renderer();
     const baseCode = renderer.code.bind(renderer);
     renderer.code = function (code, lang, esc) {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -208,5 +209,93 @@ func TestNilUIHasNoStaticRoutes(t *testing.T) {
 	}
 	if rec := staticDo(t, nil, "POST", "/healthz", goodHost, nil); rec.Code != 405 {
 		t.Fatalf("POST /healthz: %d", rec.Code)
+	}
+}
+
+func docsDo(t *testing.T, method, target, host string, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var hit bool
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(405)
+			return
+		}
+		_, _ = w.Write([]byte("PAGE"))
+	})
+	doc := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			w.WriteHeader(405)
+			return
+		}
+		_, _ = w.Write([]byte("DOC"))
+	})
+	h := NewHandler(testPort, testToken, stub(&hit), uiFS(), WithC4Docs(page, doc))
+	req := httptest.NewRequest(method, target, nil)
+	req.Host = host
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if hit {
+		t.Fatalf("%s %s reached the API", method, target)
+	}
+	return rec
+}
+
+func TestC4DocsRoutesNotShadowedBySPA(t *testing.T) {
+	html := map[string]string{"Accept": htmlAccept}
+	for target, want := range map[string]string{
+		"/docs/c4":                    "PAGE",
+		"/docs/c4/":                   "PAGE",
+		"/docs/c4/C4_Architecture.md": "DOC",
+	} {
+		rec := docsDo(t, "GET", target, goodHost, html)
+		if rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("%s: %d %q, want %q (not the SPA index)", target, rec.Code, rec.Body.String(), want)
+		}
+	}
+	// HEAD is allowed, and no token is needed (none is sent above).
+	if rec := docsDo(t, "HEAD", "/docs/c4", goodHost, nil); rec.Code != 200 {
+		t.Errorf("HEAD: %d", rec.Code)
+	}
+}
+
+func TestC4DocsRefusesEverythingElse(t *testing.T) {
+	html := map[string]string{"Accept": htmlAccept}
+	for _, target := range []string{
+		"/docs", "/docs/", "/docs/other", "/docs/c4/other", "/docs/c4/C4_Architecture.md/",
+		"/docs/c4//", "/docs/c4/x/", "/docs/C4", "/docs/c4/.env", "/docs/c4%2f..%2fx",
+		"/docs/c4/../x", "/docs/c4/../../index.html", "/docs/c4/C4_Architecture.md/../../x",
+	} {
+		rec := docsDo(t, "GET", target, goodHost, html)
+		if body := rec.Body.String(); body == "PAGE" || body == "DOC" || strings.Contains(body, "<html>app") {
+			t.Errorf("%s served %q", target, body)
+		}
+		if rec.Code == 200 {
+			t.Errorf("%s: code 200", target)
+		}
+	}
+	for _, m := range []string{"POST", "PUT", "DELETE", "PATCH"} {
+		for _, target := range []string{"/docs/c4", "/docs/c4/", "/docs/c4/C4_Architecture.md", "/docs/other"} {
+			if rec := docsDo(t, m, target, goodHost, nil); rec.Code == 200 {
+				t.Errorf("%s %s: 200", m, target)
+			}
+		}
+	}
+}
+
+func TestC4DocsHostAndOriginGuard(t *testing.T) {
+	for _, target := range []string{"/docs/c4", "/docs/c4/C4_Architecture.md"} {
+		if rec := docsDo(t, "GET", target, "evil.example", nil); rec.Code != 403 {
+			t.Errorf("%s bad host: %d", target, rec.Code)
+		}
+		if rec := docsDo(t, "GET", target, goodHost, map[string]string{"Origin": "http://evil.example"}); rec.Code != 403 {
+			t.Errorf("%s bad origin: %d", target, rec.Code)
+		}
+		if rec := docsDo(t, "GET", target, goodHost, map[string]string{"Origin": "http://127.0.0.1:" + strconv.Itoa(testPort)}); rec.Code != 200 {
+			t.Errorf("%s own origin: %d", target, rec.Code)
+		}
 	}
 }

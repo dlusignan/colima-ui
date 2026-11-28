@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"flag"
 	"fmt"
 	"io"
@@ -19,10 +18,9 @@ import (
 	"strconv"
 	"syscall"
 	"time"
-)
 
-//go:embed index.html
-var page []byte
+	"github.com/dlusignan/colima-ui/internal/c4doc"
+)
 
 const (
 	defaultFile     = "C4_Architecture.md"
@@ -82,40 +80,23 @@ func listen(port int) (net.Listener, error) {
 	return net.Listen("tcp", "127.0.0.1:0")
 }
 
-// newHandler serves the embedded page at / and the Markdown file at
+// newHandler serves the shared page at / and the Markdown file at
 // /C4_Architecture.md, reading the file on every request.
 func newHandler(file string) http.Handler {
+	pageH := c4doc.PageHandler(docPath)
+	docH := c4doc.DocHandler(func() ([]byte, error) { return os.ReadFile(file) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !loopbackHost(r.Host) {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.URL.Path != "/" && r.URL.Path != docPath {
+		switch r.URL.Path {
+		case "/":
+			pageH.ServeHTTP(w, r)
+		case docPath:
+			docH.ServeHTTP(w, r)
+		default:
 			http.NotFound(w, r)
-			return
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Path == "/" {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if r.Method == http.MethodGet {
-				_, _ = w.Write(page)
-			}
-			return
-		}
-		body, err := os.ReadFile(file)
-		if err != nil {
-			http.Error(w, "cannot read "+file, http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(body)
 		}
 	})
 }

@@ -21,16 +21,18 @@ type Server struct {
 	token string
 	api   http.Handler
 	ui    fs.FS
+	opts  []HandlerOption
 }
 
 // NewServer builds a Server that protects api with token. The handler is
 // assembled in Serve, once the real listener port is known. ui is the built
 // frontend; nil means no static routes.
-func NewServer(token string, api http.Handler, ui fs.FS) *Server {
+func NewServer(token string, api http.Handler, ui fs.FS, opts ...HandlerOption) *Server {
 	return &Server{
 		token: token,
 		api:   api,
 		ui:    ui,
+		opts:  opts,
 		srv:   &http.Server{ReadHeaderTimeout: 5 * time.Second},
 	}
 }
@@ -40,8 +42,11 @@ func NewServer(token string, api http.Handler, ui fs.FS) *Server {
 // /healthz and the static UI (when ui is non-nil) need no token; every /api
 // route requires the bearer token. The "/" static pattern is shorter than
 // /api, /api/ and GET /healthz, so it never shadows them.
-func NewHandler(port int, token string, api http.Handler, ui fs.FS) http.Handler {
+func NewHandler(port int, token string, api http.Handler, ui fs.FS, opts ...HandlerOption) http.Handler {
 	mux := http.NewServeMux()
+	for _, o := range opts {
+		o(mux)
+	}
 	mux.HandleFunc("GET /healthz", handleHealthz)
 	guarded := requireToken(token, api)
 	mux.Handle("/api", guarded)
@@ -66,7 +71,7 @@ func (s *Server) Serve(ln net.Listener) error {
 	if !ok {
 		return fmt.Errorf("listener address %T is not TCP", ln.Addr())
 	}
-	s.srv.Handler = NewHandler(addr.Port, s.token, s.api, s.ui)
+	s.srv.Handler = NewHandler(addr.Port, s.token, s.api, s.ui, s.opts...)
 	return s.srv.Serve(ln)
 }
 
