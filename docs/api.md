@@ -185,10 +185,10 @@ There are 56 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/kubernetes/reset` | Reset the cluster, destroying its workloads and state; needs a confirmation text (3.34) |
 | `POST` | `/api/profiles/{name}/kubernetes/delete` | Delete the cluster, destroying its workloads and state; needs a confirmation text (3.34) |
 | `POST` | `/api/colima/cache/prune` | Clear Colima's cached downloads as a global job; needs a confirmation text (3.35) |
-| `POST` | `/api/profiles/{name}/compose/{project}/start` | Start every container of a Compose project as a job, dependencies first (3.42) |
-| `POST` | `/api/profiles/{name}/compose/{project}/stop` | Stop every container of a Compose project as a job, dependants first (3.42) |
-| `POST` | `/api/profiles/{name}/compose/{project}/restart` | Stop, then start, a Compose project as a job (3.42) |
-| `POST` | `/api/profiles/{name}/compose/{project}/remove` | Remove the containers of a stopped Compose project as a job; needs a confirmation text (3.42) |
+| `POST` | `/api/profiles/{name}/compose/{project}/start` | Start every container of a Compose project as a job, dependencies first (3.43) |
+| `POST` | `/api/profiles/{name}/compose/{project}/stop` | Stop every container of a Compose project as a job, dependants first (3.43) |
+| `POST` | `/api/profiles/{name}/compose/{project}/restart` | Stop, then start, a Compose project as a job (3.43) |
+| `POST` | `/api/profiles/{name}/compose/{project}/remove` | Remove the containers of a stopped Compose project as a job; needs a confirmation text (3.43) |
 | `GET` | `/api/events` | Server Sent Events stream |
 
 ### 3.1 `GET /healthz`
@@ -320,7 +320,7 @@ Response `200`:
 
 Fields:
 
-- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), `compose-start`, `compose-stop`, `compose-restart` or `compose-remove` (3.42), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull` or Compose job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
+- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), `compose-start`, `compose-stop`, `compose-restart` or `compose-remove` (3.43), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull` or Compose job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
 - `state`: `running`, `succeeded`, `failed` or `cancelled`.
 - `finishedAt` and `exitCode` are `null` while the job is running. `exitCode` is also `null` for a cancelled job whose process was killed.
 - `output` holds the captured lines in order. Each line has a per-job `seq` that starts at 1 and rises by 1. Lines keep their ANSI escape sequences.
@@ -1651,7 +1651,7 @@ Response `200`:
 
 Errors: the shared ones of 1.3, plus the `422` and `400` above. Docker's error text is never returned.
 
-### 3.42 `POST /api/profiles/{name}/compose/{project}/{start|stop|restart|remove}`
+### 3.43 `POST /api/profiles/{name}/compose/{project}/{start|stop|restart|remove}`
 
 Token: yes. Acts on every container of one Compose project as a job. A project action can take minutes (a stop waits out each container's grace period), so the route answers `202` at once and the client follows the job like an image pull (3.30, 3.5, 3.6 and section 5). The project is named in the path; the client never names a container. The backend finds the containers itself with Docker's own list filter on the label `com.docker.compose.project=<project>` (the filter is built as JSON from the validated name, never from joined text) and acts on exactly those. Containers of other projects, and containers without the label, are never touched. One-off containers (label `com.docker.compose.oneoff=True`, made by `compose run`) are not members: the filter also asks for `com.docker.compose.oneoff=False` and every returned container is checked again, so a container without the oneoff label is not a member either. A project of more than 200 containers is refused (`409 invalid_state`, `details.reason` `project_too_large`, `details.limit` `200`) instead of acting on part of it. The `docker compose` command is never run.
 
