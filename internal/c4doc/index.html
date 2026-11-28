@@ -101,31 +101,41 @@
         const { svg } = await mermaid.render('c4diagram' + i, source);
         el.innerHTML = svg;
         el.dataset.rendered = 'true';
-        // Mermaid draws the element kind (<<person>>, <<external_system>>) small and italic with no setting for it:
-        // enlarge it, space the letters, show underscores as spaces, centre it on the box and shrink it only if the
-        // box is too narrow. Mermaid places it from its left edge and pins its width (textLength), so both change.
-        el.querySelectorAll('svg g > text').forEach((t) => {
-          if (!/^<<.+>>$/.test(t.textContent.trim())) return;
-          const group = t.parentNode;
-          const label = [...group.querySelectorAll('text')].find((n) => n !== t && n.getAttribute('x'));
-          const shape = group.querySelector('rect, path');
-          if (t.children.length === 0) t.textContent = t.textContent.replace(/_/g, ' ');
-          t.removeAttribute('textLength');
-          t.removeAttribute('lengthAdjust');
-          if (label) t.setAttribute('x', label.getAttribute('x'));
-          t.setAttribute('text-anchor', 'middle');
-          t.style.fontStyle = 'normal';
-          t.style.fontWeight = '600';
-          const room = shape ? shape.getBBox().width - 16 : Infinity;
-          let size = 15;
-          let spacing = 0.12;
-          for (;;) {
-            t.style.fontSize = size + 'px';
-            t.style.letterSpacing = spacing + 'em';
-            if (t.getComputedTextLength() <= room || size <= 9) break;
-            size -= 1;
-            spacing = Math.max(0.02, spacing - 0.01);
-          }
+        // Mermaid draws each box's name small and places the element kind from its left edge with a pinned width.
+        // Per box: centre the kind label (<<person>>, <<external_system>>) and the name on the box, enlarge both, space
+        // the letters of the kind, show its underscores as spaces, and shrink either one only if the box is too narrow.
+        el.querySelectorAll('svg g').forEach((group) => {
+          const shape = [...group.children].find((n) => n.tagName === 'rect' || n.tagName === 'path');
+          const texts = [...group.children].filter((n) => n.tagName === 'text');
+          if (!shape || texts.length === 0) return;
+          const box = shape.getBBox();
+          const centre = box.x + box.width / 2;
+          const room = box.width - 16;
+          const fit = (t, size, spacing) => {
+            for (;;) {
+              t.style.fontSize = size + 'px';
+              t.style.letterSpacing = spacing + 'em';
+              if (t.getComputedTextLength() <= room || size <= 9) return;
+              size -= 1;
+              spacing = Math.max(0, spacing - 0.01);
+            }
+          };
+          texts.forEach((t) => {
+            if (/^<<.+>>$/.test(t.textContent.trim())) {
+              if (t.children.length === 0) t.textContent = t.textContent.replace(/_/g, ' ');
+              t.removeAttribute('textLength');
+              t.removeAttribute('lengthAdjust');
+              t.setAttribute('x', String(centre));
+              t.setAttribute('text-anchor', 'middle');
+              t.style.fontStyle = 'normal';
+              t.style.fontWeight = '600';
+              fit(t, 15, 0.12);
+            } else if (t.style.fontWeight === 'bold') {
+              t.setAttribute('x', String(centre));
+              t.style.textAnchor = 'middle';
+              fit(t, 21, 0);
+            }
+          });
         });
       } catch (err) {
         el.dataset.rendered = 'error';
