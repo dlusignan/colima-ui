@@ -268,6 +268,17 @@ export interface CachePruneAccepted extends JobRef {
 }
 
 /**
+ * The 202 answer of a Compose project job (docs/api.md 3.41): a task job to
+ * follow like an image pull. Its `action` is not part of `JobAction` yet; the
+ * screen that starts these jobs adds it.
+ */
+export interface ComposeJobAccepted extends JobRef {
+  action: 'compose-start' | 'compose-stop' | 'compose-restart' | 'compose-remove'
+  profile: string
+  state: 'running'
+}
+
+/**
  * The 200 answer of `POST /api/profiles/{name}/containers/{id}/{start|stop|restart}`
  * (docs/api.md 3.36). `changed` is false when Docker said the container was
  * already in that state.
