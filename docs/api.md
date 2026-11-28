@@ -125,11 +125,11 @@ Error codes in use:
 
 Reserved for later: `unsupported_version` (`502` or `409`, decided in the Colima versions issue #1). It is additive and no route changes if it arrives.
 
-For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36, 3.38 and 3.39) use `id` (the path parameter) and the container prune (3.40) uses `confirm`. Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
+For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36, 3.38 and 3.39) use `id` (the path parameter), and the container prune (3.40) and the build cache prune (3.42) use `confirm`. Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
 
 ## 3. Routes
 
-There are 50 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 52 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -175,6 +175,8 @@ There are 50 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `GET` | `/api/profiles/{name}/containers/{id}` | Details of one container: state, limits, ports, mounts, networks; never environment, command or labels (3.38) |
 | `POST` | `/api/profiles/{name}/containers/{id}/remove` | Remove one stopped container, never forced, volumes kept (3.39) |
 | `POST` | `/api/profiles/{name}/containers/prune` | Remove every stopped container; needs a confirmation text (3.40) |
+| `GET` | `/api/profiles/{name}/docker/usage` | Docker disk usage per category with reclaimable figures (3.41) |
+| `POST` | `/api/profiles/{name}/docker/build-cache/prune` | Delete the whole build cache; needs a confirmation text (3.42) |
 | `GET` | `/api/profiles/{name}/actions` | Recent action log entries |
 | `GET` | `/api/profiles/{name}/ssh-config` | SSH settings of a profile's VM (3.31) |
 | `GET` | `/api/profiles/{name}/kubernetes` | Whether Kubernetes is enabled in a running profile's configuration (3.33) |
@@ -1581,9 +1583,73 @@ Response `200`:
 
 Errors: the shared ones of 1.3, plus the `422` and `400` above. One action log row `docker.container.prune` is written per request that reaches Docker, with the detail `removed=N` (Docker's count), `removed=unknown` when the count is unknown (also after a failure that may have happened, such as a timeout), and `removed=0` when Docker refused. Docker's error text is never returned.
 
+### 3.41 `GET /api/profiles/{name}/docker/usage`
+
+Token: yes. Request body: none. Disk usage of the profile's Docker engine per category, with how much of it a clean-up could free. It makes one `GET /system/df` call, which can be slow on a large engine (15 second budget; a failure is an error, never a partial answer). It only reads: no busy check (it works while a start or stop job runs), no action log row, and the browser is meant to fetch it when a screen opens, not on a timer. It follows the profile, Docker client and error rules of 1.3 without the busy check and the log row.
+
+Response `200`:
+
+```json
+{
+  "images": { "totalBytes": 1073741824, "reclaimableBytes": 402653184, "count": 12 },
+  "containers": { "totalBytes": 52428800, "reclaimableBytes": 1048576, "count": 5 },
+  "volumes": { "totalBytes": 2147483648, "reclaimableBytes": 0, "count": 3 },
+  "buildCache": { "totalBytes": 268435456, "reclaimableBytes": 134217728, "count": 40 }
+}
+```
+
+1. `totalBytes` is the disk the category uses, `reclaimableBytes` the part a prune of that category would remove, `count` the number of objects (always a number, also when a figure is `null`).
+2. **Images.** `totalBytes` is Docker's `LayersSize`, which counts layers shared between images once. `reclaimableBytes` is `totalBytes` minus the unique size (`Size` minus `SharedSize`) of every image some container, in any state, uses: the formula of `docker system df`. Layers shared only between images that no container uses are counted as reclaimable, but removing one such image does not free them while another still needs them, so treat the figure as an upper bound.
+3. **Containers.** `totalBytes` is the sum of the writable layers (`SizeRw`), `reclaimableBytes` the part held by stopped containers (`created`, `exited`, `dead`), which is what the container prune (3.40) removes. A running, paused, restarting or unknown state counts as in use.
+4. **Volumes.** `totalBytes` is the sum of the volume sizes, `reclaimableBytes` the part of volumes that no container references (reference count 0), which is what the volume prune (3.21) removes, named volumes included. Volumes are counted the way Docker counts them: a volume that only a stopped container mounts is in use.
+5. **Build cache.** `totalBytes` is the sum of the sizes of cache records that are not shared with image layers, `reclaimableBytes` the part of those not in use by a build, as `docker system df` counts them. Records Docker marks `Shared` are left out of both figures (pruning them frees nothing while the images they share data with remain); `count` still counts every record. A record with no `Shared` or `InUse` flag makes the figures that need it `null`. The build cache prune (3.42) removes the unused records.
+6. A figure is `null` when it cannot be stated: Docker reports a size or reference count it needs as unknown (`-1`) or negative, leaves out the usage data of a volume, sends a value that is not a 64-bit integer, the sum would overflow a 64-bit integer, or the figures contradict each other (more image data in use than exists). Values are never clamped or guessed, and one unknown entry makes the figures that need it `null` (an unknown size on a running container leaves `reclaimableBytes` of containers known, because only stopped containers count there). Very large values (up to 2^63-1) are returned as they are, so a client that reads numbers as 64-bit floats loses precision above 2^53.
+
+Errors: `404 profile_not_found`, `409 invalid_state` (the VM is not running, or the profile does not use the Docker runtime: there is no usage to show), `502 docker_unavailable` (socket missing or not answering, Docker error, no answer in time, or an unreadable or oversize answer). Docker's error text is never returned.
+
+### 3.42 `POST /api/profiles/{name}/docker/build-cache/prune`
+
+Token: yes. Deletes the whole Docker build cache. **This cannot be undone**, though the cache only holds data a build can produce again (slower). The request must carry a fixed confirmation text. It runs Docker's build prune (`POST /build/prune?all=1`) and follows the Docker write rules in 1.3 with a 2 minute budget. Action log row `docker.buildcache.prune` with the detail `removed=N` (Docker's count), `removed=unknown` when the count is unknown (also after a failure that may have happened, such as a timeout), and `removed=0` when Docker refused.
+
+Request:
+
+```json
+{
+  "confirm": "delete-build-cache"
+}
+```
+
+- `confirm` must be exactly `delete-build-cache` (case-sensitive, no surrounding space). An empty body, `{}`, a missing or `null` key and any other string (including the other prune texts) answer `422 invalid_request` with `details.fields` holding `confirm`; Docker is not reached and no log row is written. Any other key (including `all`, `filters` or `keep-storage`), a repeated key (also when written with escapes), a value of another type, trailing data and a non-object body are `400 bad_request`. The body is at most 1 KiB. Query parameters are ignored.
+- The Docker request carries exactly one query value, `all=1`, and no body and no filters: no age limit, no kept storage, no record selection.
+
+How the query was verified. The published Docker Engine API v1.41 description of `POST /build/prune` lists the query values `keep-storage`, `all` ("Remove all types of build cache") and `filters`, and answers `{"CachesDeleted": [...], "SpaceReclaimed": <int64>}`. The backend pins `/v1.41`. The check was made against the published description only (`https://docs.docker.com/reference/api/engine/version/v1.41.yaml`); nothing was pruned on any engine. A unit test checks that the exact request is `POST /v1.41/build/prune?all=1` with an empty body. Without `all=1` Docker keeps the records it may reuse, so the route would not do what its confirmation text says. Records a running build uses are left in place by Docker. `removedCount` and `reclaimedBytes` are Docker's own figures; records shared with image layers free nothing while those images remain, which is why 3.41 does not count them.
+
+Response `200`:
+
+```json
+{
+  "removedCount": 40,
+  "reclaimedBytes": 134217728,
+  "resultComplete": true
+}
+```
+
+- `removedCount` is the number of cache records Docker says it deleted (their ids are not returned). `reclaimedBytes` is the space Docker says it freed, at least `0`.
+- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline, or `SpaceReclaimed` does not fit a 64-bit integer. The cache is already gone, so the route still answers `200` and writes a `success` row; what it does not know is `null` (`removedCount`, `reclaimedBytes`). A client must show this as "the prune ran, the figures are unknown", never as a failure:
+
+```json
+{
+  "removedCount": null,
+  "reclaimedBytes": null,
+  "resultComplete": false
+}
+```
+
+Errors: the shared ones of 1.3, plus the `422` and `400` above. Docker's error text is never returned.
+
 ## 4. Routes that do not exist
 
-By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause, unpause (3.36), remove and prune of stopped containers (3.39, 3.40) (no kill, rename, exec or forced removal), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
+By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause, unpause (3.36), remove and prune of stopped containers (3.39, 3.40) (no kill, rename, exec or forced removal), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. The build cache can be deleted as a whole (3.42), but not selectively (no age limit, kept storage, filters or single records), and the usage read (3.41) has no per-object detail. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
 
 ## 5. Event stream
 
