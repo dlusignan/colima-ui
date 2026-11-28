@@ -1,11 +1,28 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { STORAGE_KEY, themes, useTheme } from '@/lib/theme'
 import { fireMediaChange, setPrefersDark } from '@/test/setup'
 
 const html = document.documentElement
+
+// Test harness: the header no longer carries a picker, so drive the hook directly.
+function ThemeSwitcher() {
+  const { choice, select, themes } = useTheme()
+  return (
+    <label>
+      Theme
+      <select value={choice} onChange={(e) => select(e.target.value)}>
+        <option value="system">System</option>
+        {themes.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
 
 describe('theme switcher', () => {
   it('follows prefers-color-scheme when nothing is stored', () => {

@@ -13,8 +13,8 @@ Colima UI runs on your machine as a single binary. It reads Colima's own state (
 3. **Configuration editor.** Change a profile's CPUs, memory and disk with validation in the browser and again on the server. It tells you when a change needs a restart and offers to restart, and it warns before you leave with unsaved changes.
 4. **Capacity view.** What the VM is allocated versus what it really uses, as live charts for CPU, memory and disk over a chosen time range, plus a per-container table. Each chart has a "Show data" table for screen readers.
 5. **Operation log.** The output of every start, stop and restart in a terminal view, live while the job runs and available after it finishes.
-6. **Command palette and shortcuts.** `Cmd+K` opens a palette to jump to any profile tab, start, stop or restart a profile, or switch theme. `Cmd+/` lists the keyboard shortcuts.
-7. **Themes.** Six themes (Mocha, Light, Tokyo Night, Gruvbox, Nord and Dracula) plus System, which follows your operating system.
+6. **Command palette and shortcuts.** `Cmd+K` opens a palette to jump to any profile tab, start, stop or restart a profile, or switch theme. `Cmd+/` lists the keyboard shortcuts. The header carries no buttons for either.
+7. **Themes.** Six themes (Mocha, Light, Tokyo Night, Gruvbox, Nord and Dracula) plus System, which follows your operating system. Pick one from the command palette.
 8. **Live updates.** One event stream carries job output, job completion and metric samples to the browser, so the operation log and the capacity charts update as things happen. The dashboard also refreshes its profile list every few seconds.
 9. **History.** A metrics sampler records VM and per-container usage every 5 seconds, and an action log records every finished job and every applied config change. Both live in a local SQLite file.
 10. **Docker tab.** A profile tab with an Images section: tags, image ID, size, when each image was created and how many containers use it, with unused images marked. It refreshes every 30 seconds.

@@ -28,11 +28,11 @@ afterEach(() => {
 })
 
 describe('header', () => {
-  it('shows the title, nav and theme switcher even without a token', () => {
+  it('shows the title and nav (no theme picker) even without a token', () => {
     renderApp('/')
     expect(screen.getByRole('heading', { name: /colima ui/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /theme/i })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /theme/i })).not.toBeInTheDocument()
   })
 
   it('mounts the notifications region once, even without a token', () => {
@@ -72,7 +72,7 @@ describe('auth gate', () => {
     expect(alert).toHaveTextContent(/no longer valid|stale/i)
     expect(alert).toHaveTextContent(/reopen the link printed by the server/i)
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /theme/i })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /theme/i })).not.toBeInTheDocument()
   })
 })
 

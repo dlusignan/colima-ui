@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +27,24 @@ describe('responsive layout', () => {
     expect(main?.className).toContain('p-4')
     expect(main?.className).toContain('sm:p-6')
     expect(container.querySelector('header')?.className).toContain('flex-wrap')
+  })
+
+  it('header has only the title and Dashboard link: no Shortcuts button, no Theme picker', () => {
+    const { container } = render(
+      <QueryClientProvider client={createTestClient()}>
+        <MemoryRouter>
+          <Layout />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const header = container.querySelector('header') as HTMLElement
+    expect(header.className).toContain('flex-wrap')
+    expect(within(header).getByText('Colima UI')).toBeInTheDocument()
+    expect(within(header).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(within(header).queryByRole('button')).toBeNull()
+    expect(within(header).queryByText('Shortcuts')).toBeNull()
+    expect(within(header).queryByText('Theme')).toBeNull()
+    expect(within(header).queryByRole('combobox')).toBeNull()
   })
 
   it('hides lower-priority container columns progressively and keeps Actions visible', async () => {

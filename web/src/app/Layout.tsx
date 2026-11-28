@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { CommandPalette } from '@/components/CommandPalette'
 import { ShortcutsDialog } from '@/components/ShortcutsDialog'
-import { Button } from '@/components/ui/button'
-import { ThemeSwitcher } from '@/components/ThemeSwitcher'
+import { useTheme } from '@/lib/theme'
 import { JobOutcomeToasts } from '@/lib/jobs/JobOutcomeToasts'
 import { EventStreamProvider } from '@/lib/events/EventStreamProvider'
 import { Toaster } from '@/lib/toast/Toaster'
@@ -15,6 +14,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 export function Layout() {
   const { pathname } = useLocation()
   const [helpOpen, setHelpOpen] = useState(false)
+  useTheme() // keeps the app following the OS setting (or the stored choice) with no picker
   return (
     <ToastProvider>
       <div className="min-h-screen bg-background text-foreground">
@@ -30,12 +30,6 @@ export function Layout() {
                 Dashboard
               </NavLink>
             </nav>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" variant="outline" onClick={() => setHelpOpen(true)}>
-              Shortcuts
-            </Button>
-            <ThemeSwitcher />
           </div>
         </header>
         <main className="min-w-0 p-4 sm:p-6 xl:px-8">
