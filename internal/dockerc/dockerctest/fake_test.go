@@ -236,6 +236,8 @@ func TestFakeContainerActionsValidateLikeTheRealClient(t *testing.T) {
 		"StartContainer":   func(s string) (bool, error) { return f.StartContainer(ctx, s) },
 		"StopContainer":    func(s string) (bool, error) { return f.StopContainer(ctx, s) },
 		"RestartContainer": func(s string) (bool, error) { return f.RestartContainer(ctx, s) },
+		"PauseContainer":   func(s string) (bool, error) { return f.PauseContainer(ctx, s) },
+		"UnpauseContainer": func(s string) (bool, error) { return f.UnpauseContainer(ctx, s) },
 	}
 	for name, run := range calls {
 		if changed, err := run(id); err != nil || !changed {
@@ -259,6 +261,16 @@ func TestFakeContainerActionsValidateLikeTheRealClient(t *testing.T) {
 	}
 	if c, _ := f.RestartContainer(ctx, id); !c {
 		t.Error("restart always changes")
+	}
+	if c, _ := f.PauseContainer(ctx, id); !c {
+		t.Error("pause always changes")
+	}
+	if _, err := f.InspectContainer(ctx, "web"); !errors.Is(err, dockerc.ErrBadName) {
+		t.Errorf("inspect bad id: %v", err)
+	}
+	f.ContainerDetail = dockerc.ContainerDetail{Name: "x"}
+	if d, err := f.InspectContainer(ctx, id); err != nil || d.Name != "x" {
+		t.Errorf("inspect: %+v %v", d, err)
 	}
 	f.FailWith("StopContainer", dockerc.ErrConflict)
 	if c, err := f.StopContainer(ctx, id); !errors.Is(err, dockerc.ErrConflict) || c {

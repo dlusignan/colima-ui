@@ -9,7 +9,7 @@ import (
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
 
-// containerActionTimeout bounds one start, stop or restart request. Docker
+// containerActionTimeout bounds one start, stop, restart, pause or unpause request. Docker
 // waits out the container's grace period before it kills it, so this is longer
 // than the default write deadline.
 const containerActionTimeout = 60 * time.Second
@@ -33,6 +33,11 @@ type containerActionJSON struct {
 //	POST /api/profiles/{name}/containers/{id}/start
 //	POST /api/profiles/{name}/containers/{id}/stop
 //	POST /api/profiles/{name}/containers/{id}/restart
+//	POST /api/profiles/{name}/containers/{id}/pause
+//	POST /api/profiles/{name}/containers/{id}/unpause
+//	GET  /api/profiles/{name}/containers/{id}
+//
+// The GET is a read (inspect): no busy check and no action log row.
 //
 // They go through the shared Docker write rules (dockerwrite.go): profile
 // gate, advisory busy check, an empty body only, validation of the id, one
@@ -44,6 +49,9 @@ func WithContainerActions(gate ProfileGate, docker dockerc.Provider, busy Config
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/start", r.start)
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/stop", r.stop)
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/restart", r.restart)
+		rt.Handle("POST /api/profiles/{name}/containers/{id}/pause", r.pause)
+		rt.Handle("POST /api/profiles/{name}/containers/{id}/unpause", r.unpause)
+		rt.Handle("GET /api/profiles/{name}/containers/{id}", r.inspect)
 	}
 }
 
@@ -59,6 +67,14 @@ func (c *containerActionRoutes) stop(w http.ResponseWriter, r *http.Request) err
 
 func (c *containerActionRoutes) restart(w http.ResponseWriter, r *http.Request) error {
 	return c.act(w, r, "docker.container.restart", dockerc.Client.RestartContainer)
+}
+
+func (c *containerActionRoutes) pause(w http.ResponseWriter, r *http.Request) error {
+	return c.act(w, r, "docker.container.pause", dockerc.Client.PauseContainer)
+}
+
+func (c *containerActionRoutes) unpause(w http.ResponseWriter, r *http.Request) error {
+	return c.act(w, r, "docker.container.unpause", dockerc.Client.UnpauseContainer)
 }
 
 // act runs one container verb. The id is the only value taken from the

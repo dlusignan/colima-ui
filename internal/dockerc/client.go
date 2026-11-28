@@ -194,6 +194,16 @@ type Client interface {
 	StartContainer(ctx context.Context, id string) (changed bool, err error)
 	StopContainer(ctx context.Context, id string) (changed bool, err error)
 	RestartContainer(ctx context.Context, id string) (changed bool, err error)
+	// PauseContainer and UnpauseContainer freeze and thaw one container by
+	// full id, with the same id rule. Docker has no already-state for them: a
+	// success is a change, and a container in the wrong state (already paused
+	// or not running for pause, not paused for unpause) is an ErrConflict.
+	PauseContainer(ctx context.Context, id string) (changed bool, err error)
+	UnpauseContainer(ctx context.Context, id string) (changed bool, err error)
+	// InspectContainer reads one container by full id (same rule). It is a
+	// read of an allowlist (ContainerDetail): no environment, command,
+	// entrypoint, labels or daemon text. An unknown id gives ErrObjectNotFound.
+	InspectContainer(ctx context.Context, id string) (ContainerDetail, error)
 }
 
 // Provider returns a Client for a profile, or ErrVMNotRunning,
