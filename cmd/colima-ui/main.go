@@ -59,7 +59,7 @@ func run(args []string, getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	s := httpapi.NewServer(token, a.handler(), web.UI())
+	s := httpapi.NewServer(token, a.handler(), web.UI(), c4Docs())
 	ln, err := s.Listen(port)
 	if err != nil {
 		// The components are running already (the history store is open):

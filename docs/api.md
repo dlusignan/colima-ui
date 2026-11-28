@@ -26,6 +26,18 @@ Every route under `/api` requires the startup token as `Authorization: Bearer <t
 
 In the route tables below, "Token" is "yes" for every route under `/api`.
 
+### 1.1.1 UI and asset routes (outside `/api`)
+
+These routes are not part of the REST contract. They need no token, because a browser must load them before it can read the `#token` fragment, but the Host and Origin checks apply to all of them. Only `GET` and `HEAD` are accepted (`405` with `Allow: GET, HEAD` otherwise).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET`, `HEAD` | `/`, `/assets/*`, `/theme-init.js`, other UI files | The embedded React build, with `index.html` for deep links (a missing path with a file extension is `404`) |
+| `GET`, `HEAD` | `/docs/c4` and `/docs/c4/` | The C4 architecture page (HTML) |
+| `GET`, `HEAD` | `/docs/c4/C4_Architecture.md` | The embedded architecture document, `text/markdown`, `Cache-Control: no-store` |
+
+Nothing else under `/docs` is served: any other path is `404` and is never answered with `index.html`. The two document responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and their own `Content-Security-Policy`. The page's policy allows scripts only from `https://cdn.jsdelivr.net` (the two pinned, SRI-checked libraries `marked` and `mermaid`) and its own inline script by SHA-256 hash, inline styles, `connect-src 'self'`, and sets `object-src 'none'`, `base-uri 'none'`, `form-action 'none'` and `frame-ancestors 'none'`. The page needs internet access to load the two libraries.
+
 ### 1.2 Status codes
 
 | Code | Meaning |
