@@ -95,6 +95,12 @@ Adopted unchanged from agents-skills (vendored as [`MODEL-DEFAULTS.md`](MODEL-DE
 - **Premium (operator-gated)**: hard, cross-cutting reasoning only, never self-escalated. Opus. Used only on an explicit operator instruction or an `agent-model:opus` label.
 - There is deliberately no cheap-tier label: Haiku is never forced onto code-writing.
 
+## Context management
+
+1. Always compact the context when it reaches 65%.
+2. Enforcement: the untracked `.claude/settings.local.json` sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to `65`, so auto-compaction starts at 65%. A session cannot trigger compaction by itself, so where that setting is missing, compact as soon as the context is near 65%.
+3. Pipeline state lives on GitHub (labels, PRs, worktrees), so a compaction loses nothing: resume from there.
+
 ## Writing style
 
 When you enumerate elements, in chat replies, issue bodies, PR descriptions and docs, always use a numbered list (`1.`, `2.`, `3.`). Never use hyphen or asterisk bullets. This applies to every list: next steps, findings, options, caveats, summaries and acceptance criteria prose.
