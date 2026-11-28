@@ -27,6 +27,8 @@ const make = (over: Partial<Container>): Container => ({
   memoryBytes: 0,
   createdAt: '2026-01-01T00:00:00Z',
   ports: [],
+  composeProject: '',
+  composeService: '',
   ...over,
 })
 

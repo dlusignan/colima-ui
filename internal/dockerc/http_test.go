@@ -599,3 +599,37 @@ func (f *fakeClient) RemoveContainer(context.Context, string) error { return nil
 func (f *fakeClient) PruneContainers(context.Context) (ContainerPruneResult, error) {
 	return ContainerPruneResult{}, nil
 }
+
+func TestContainersComposeLabels(t *testing.T) {
+	long := strings.Repeat("a", 65)
+	body := fmt.Sprintf(`[
+ {"Id":"aaaaaaaaaaaa","Names":["/ok"],"Labels":{"com.docker.compose.project":"shop_1-x","com.docker.compose.service":"web","com.example.secret":"hunter2","com.docker.compose.depends_on":"db:service_healthy:false"}},
+ {"Id":"bbbbbbbbbbbb","Names":["/upper"],"Labels":{"com.docker.compose.project":"Shop","com.docker.compose.service":"web"}},
+ {"Id":"cccccccccccc","Names":["/ctl"],"Labels":{"com.docker.compose.project":"shop","com.docker.compose.service":"we\u0000b"}},
+ {"Id":"dddddddddddd","Names":["/ctlproj"],"Labels":{"com.docker.compose.project":"sh\nop","com.docker.compose.service":"web"}},
+ {"Id":"eeeeeeeeeeee","Names":["/long"],"Labels":{"com.docker.compose.project":%q,"com.docker.compose.service":"web"}},
+ {"Id":"ffffffffffff","Names":["/longsvc"],"Labels":{"com.docker.compose.project":"shop","com.docker.compose.service":%q}},
+ {"Id":"111111111111","Names":["/empty"],"Labels":{"com.docker.compose.project":"","com.docker.compose.service":"web"}},
+ {"Id":"222222222222","Names":["/bidi"],"Labels":{"com.docker.compose.project":"shop","com.docker.compose.service":"w‮eb"}},
+ {"Id":"333333333333","Names":["/nul"],"Labels":null},
+ {"Id":"444444444444","Names":["/none"]}
+]`, long, long)
+	sock := startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+	cs, err := newHTTPClient(sock).Containers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		"ok": {"shop_1-x", "web"}, "upper": {"", ""}, "ctl": {"shop", ""}, "ctlproj": {"", ""},
+		"long": {"", ""}, "longsvc": {"shop", ""}, "empty": {"", ""}, "bidi": {"shop", ""},
+		"nul": {"", ""}, "none": {"", ""},
+	}
+	if len(cs) != len(want) {
+		t.Fatalf("got %d containers", len(cs))
+	}
+	for _, c := range cs {
+		if w := want[c.Name]; c.ComposeProject != w[0] || c.ComposeService != w[1] {
+			t.Errorf("%s: got %q/%q want %q/%q", c.Name, c.ComposeProject, c.ComposeService, w[0], w[1])
+		}
+	}
+}

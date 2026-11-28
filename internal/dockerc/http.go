@@ -208,6 +208,8 @@ func (c *httpClient) Containers(ctx context.Context) ([]Container, error) {
 			PublicPort  uint16 `json:"PublicPort"`
 			Type        string `json:"Type"`
 		} `json:"Ports"`
+		// Only two Compose keys are read out of this map, see composeNames.
+		Labels map[string]string `json:"Labels"`
 	}
 	if err := c.get(ctx, c.listTimeout, "/containers/json", url.Values{"all": {"1"}}, &raw); err != nil {
 		if errors.Is(err, ErrContainerNotFound) {
@@ -224,6 +226,7 @@ func (c *httpClient) Containers(ctx context.Context) ([]Container, error) {
 		if ValidContainerID(r.ID) {
 			ct.FullID = r.ID
 		}
+		ct.ComposeProject, ct.ComposeService = composeNames(r.Labels)
 		for _, p := range r.Ports {
 			ct.Ports = append(ct.Ports, Port{
 				ContainerPort: p.PrivatePort, Protocol: p.Type,
