@@ -12,7 +12,7 @@ import { ContainerInspectDialog } from './ContainerInspectDialog'
 import { UsageCell } from './UsageCell'
 import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
-import { containerHealth, formatPorts, portUrl } from '@/lib/containerStatus'
+import { containerBadges, containerHealth, formatPorts, portUrl } from '@/lib/containerStatus'
 import { formatRelativeTime } from '@/lib/format'
 import type { Container, ContainerPort, Profile } from '@/lib/api/types'
 
@@ -224,6 +224,7 @@ export function ContainersPanel({
 
   const renderRow = (c: Container) => {
     const health = containerHealth(c.status, c.state)
+    const badges = containerBadges(c)
     const ports = formatPorts(c.ports)
     const created = new Date(c.createdAt)
     return (
@@ -240,6 +241,20 @@ export function ContainersPanel({
           {c.status || c.state}
           {health === 'paused' && <span className="ml-2 font-medium text-muted-foreground">(paused)</span>}
           {health === 'crashed' && <span className="ml-2 font-medium text-destructive">(crashed)</span>}
+          {badges.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {badges.map((b) => (
+                <span
+                  key={b.key}
+                  role="img"
+                  aria-label={b.label}
+                  className={`rounded border px-1.5 py-0.5 text-xs font-medium break-words ${b.warn ? 'border-destructive text-destructive' : 'border-border text-muted-foreground'}`}
+                >
+                  {b.text}
+                </span>
+              ))}
+            </span>
+          )}
         </td>
         <td className="hidden px-3 py-2 font-mono break-words md:table-cell">
           {ports.length === 0 ? (

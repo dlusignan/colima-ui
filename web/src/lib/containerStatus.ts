@@ -37,3 +37,37 @@ export function portUrl(label: string, ports: ContainerPort[]): string | null {
   if (!p || p.protocol !== 'tcp' || !p.hostPort || !Number.isInteger(p.hostPort)) return null
   return `http://localhost:${p.hostPort}`
 }
+
+export interface ContainerBadge {
+  key: string
+  text: string
+  label: string
+  warn: boolean
+}
+
+/** Restart count at which a running or restarting container reads as a possible crash loop. */
+export const CRASH_LOOP_RESTARTS = 5
+
+/**
+ * The trouble badges for one container. A null field gives no badge. `Exit N` only for an exited container
+ * with a non-zero code; the crash-loop wording only while the container is running or restarting.
+ */
+export function containerBadges(c: {
+  state: string
+  restartCount: number | null
+  oomKilled: boolean | null
+  exitCode: number | null
+}): ContainerBadge[] {
+  const badges: ContainerBadge[] = []
+  if (c.restartCount !== null && c.restartCount >= 1) {
+    const loop = c.restartCount >= CRASH_LOOP_RESTARTS && (c.state === 'running' || c.state === 'restarting')
+    const text = `Restarts: ${c.restartCount}`
+    badges.push({ key: 'restarts', text, label: loop ? `${text}, possible crash loop` : text, warn: loop })
+  }
+  if (c.oomKilled === true) badges.push({ key: 'oom', text: 'Out of memory', label: 'Out of memory', warn: true })
+  if (c.state === 'exited' && c.exitCode !== null && c.exitCode !== 0) {
+    const text = `Exit ${c.exitCode}`
+    badges.push({ key: 'exit', text, label: text, warn: true })
+  }
+  return badges
+}

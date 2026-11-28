@@ -80,7 +80,11 @@ export function ContainerInspectDialog({
             <dt className={DT}>Status</dt>
             <dd>{d.state.status || 'Unknown'}</dd>
             <dt className={DT}>Exit code</dt>
-            <dd className="font-mono">{d.state.exitCode}</dd>
+            <dd className="font-mono">{d.state.exitCode ?? 'unknown'}</dd>
+            <dt className={DT}>Restarts</dt>
+            <dd className="font-mono">{d.state.restartCount ?? 'unknown'}</dd>
+            <dt className={DT}>Out of memory</dt>
+            <dd>{d.state.oomKilled == null ? 'unknown' : d.state.oomKilled ? 'Yes' : 'No'}</dd>
             <dt className={DT}>Started</dt>
             <dd>{when(d.state.startedAt)}</dd>
             <dt className={DT}>Finished</dt>

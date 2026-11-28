@@ -35,7 +35,7 @@ const detail = (over: Partial<ContainerDetail> = {}, status = 'running'): Contai
   image: 'synthetic:1',
   createdAt: null,
   platform: 'linux/amd64',
-  state: { status, exitCode: 0, startedAt: null, finishedAt: null, health: '' } as ContainerDetail['state'],
+  state: { status, exitCode: 0, restartCount: 3, oomKilled: true, startedAt: null, finishedAt: null, health: '' } as ContainerDetail['state'],
   restartPolicy: { name: '', maxRetries: 0 },
   ports: [],
   mounts: [],
@@ -191,5 +191,23 @@ describe('CPU and Memory columns', () => {
     renderPanel()
     await screen.findByText('synthetic-web')
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('crash figures in the inspect dialog', () => {
+  it('shows restart count, OOM flag and exit code, and unknown for null', async () => {
+    const spy = vi.spyOn(api, 'getContainer').mockResolvedValue(detail())
+    vi.spyOn(api, 'getMetrics').mockResolvedValue(metrics([]))
+    const { unmount } = renderDialog()
+    expect(await screen.findByText('Restarts')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
+    expect(screen.getByText('Yes')).toBeTruthy()
+    unmount()
+    spy.mockResolvedValue(
+      detail({ state: { status: 'running', exitCode: null, restartCount: null, oomKilled: null, startedAt: null, finishedAt: null, health: '' } as unknown as ContainerDetail['state'] }),
+    )
+    renderDialog()
+    await screen.findByText('Restarts')
+    expect(screen.getAllByText('unknown').length).toBe(3)
   })
 })
