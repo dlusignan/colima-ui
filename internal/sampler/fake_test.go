@@ -515,3 +515,8 @@ func (f *fakeDocker) UnpauseContainer(context.Context, string) (bool, error) { r
 func (f *fakeDocker) InspectContainer(context.Context, string) (dockerc.ContainerDetail, error) {
 	return dockerc.ContainerDetail{}, nil
 }
+
+func (d *fakeDocker) RemoveContainer(context.Context, string) error { return nil }
+func (d *fakeDocker) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
+	return dockerc.ContainerPruneResult{}, nil
+}

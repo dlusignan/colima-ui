@@ -68,6 +68,9 @@ type Fake struct {
 	// ContainerDetail is the InspectContainer answer.
 	ContainerDetail dockerc.ContainerDetail
 
+	// ContainerPrune is the PruneContainers answer.
+	ContainerPrune dockerc.ContainerPruneResult
+
 	// Results of the image write methods.
 	ImageDetail  dockerc.ImageDetail
 	ImageRemoval dockerc.ImageRemoval
@@ -340,6 +343,14 @@ func (f *Fake) UnpauseContainer(_ context.Context, id string) (bool, error) {
 
 func (f *Fake) InspectContainer(_ context.Context, id string) (dockerc.ContainerDetail, error) {
 	return zeroOnErr(f.ContainerDetail, f.containerID("InspectContainer", id))
+}
+
+func (f *Fake) RemoveContainer(_ context.Context, id string) error {
+	return f.containerID("RemoveContainer", id)
+}
+
+func (f *Fake) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
+	return zeroOnErr(f.ContainerPrune, f.record("PruneContainers"))
 }
 
 // Provider implements dockerc.Provider. It records the profile of every For

@@ -204,6 +204,15 @@ type Client interface {
 	// read of an allowlist (ContainerDetail): no environment, command,
 	// entrypoint, labels or daemon text. An unknown id gives ErrObjectNotFound.
 	InspectContainer(ctx context.Context, id string) (ContainerDetail, error)
+	// RemoveContainer removes one stopped container by full id (same rule),
+	// never forced and never with its volumes or links. A running, paused,
+	// restarting or removing container gives ErrConflict (checked first, and
+	// again from Docker's 409), an unknown id ErrObjectNotFound.
+	RemoveContainer(ctx context.Context, id string) error
+	// PruneContainers removes every stopped container at the moment it runs,
+	// with no filters. An answer that cannot be read after Docker's 200 is a
+	// success with Complete false.
+	PruneContainers(ctx context.Context) (ContainerPruneResult, error)
 }
 
 // Provider returns a Client for a profile, or ErrVMNotRunning,
