@@ -151,6 +151,9 @@ describe('CPU and Memory columns', () => {
     ports: [],
     composeProject: '',
     composeService: '',
+    restartCount: null,
+    oomKilled: null,
+    exitCode: null,
     ...over,
   })
 
