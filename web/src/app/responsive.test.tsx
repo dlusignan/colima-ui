@@ -29,7 +29,7 @@ describe('responsive layout', () => {
     expect(container.querySelector('header')?.className).toContain('flex-wrap')
   })
 
-  it('header has only the title and Dashboard link: no Shortcuts button, no Theme picker', () => {
+  it('header has the title, Dashboard and Architecture links: no Shortcuts button, no Theme picker', () => {
     const { container } = render(
       <QueryClientProvider client={createTestClient()}>
         <MemoryRouter>
@@ -41,6 +41,14 @@ describe('responsive layout', () => {
     expect(header.className).toContain('flex-wrap')
     expect(within(header).getByText('Colima UI')).toBeInTheDocument()
     expect(within(header).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
+    const arch = within(header).getByRole('link', { name: 'Architecture' })
+    expect(arch).toHaveAttribute('href', '/docs/c4')
+    expect(arch).toHaveAttribute('target', '_blank')
+    expect(arch.getAttribute('rel')?.split(' ').sort()).toEqual(['noopener', 'noreferrer'])
+    expect(arch.className).toContain('ml-auto')
+    // The header wraps and keeps the link on the right side when there is room.
+    expect(header.className).toContain('justify-between')
+    expect(header.className).toContain('flex-wrap')
     expect(within(header).queryByRole('button')).toBeNull()
     expect(within(header).queryByText('Shortcuts')).toBeNull()
     expect(within(header).queryByText('Theme')).toBeNull()

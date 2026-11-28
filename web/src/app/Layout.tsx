@@ -31,6 +31,15 @@ export function Layout() {
               </NavLink>
             </nav>
           </div>
+          {/* Served by the backend (embedded page), not a router route. */}
+          <a
+            href="/docs/c4"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto text-sm text-muted-foreground hover:text-foreground"
+          >
+            Architecture
+          </a>
         </header>
         <main className="min-w-0 p-4 sm:p-6 xl:px-8">
           <AuthGate>

@@ -25,6 +25,12 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           headers: { Origin: apiTarget },
         },
+        // The embedded architecture page (/docs/c4) is served by the backend.
+        '/docs': {
+          target: apiTarget,
+          changeOrigin: true,
+          headers: { Origin: apiTarget },
+        },
       },
     },
   }
