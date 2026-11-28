@@ -120,6 +120,8 @@ func (r *composeRun) run(ctx context.Context) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case errors.Is(err, dockerc.ErrProjectTooLarge):
+		return r.fail(fmt.Sprintf("error: the project has more than %d containers, which a project job does not manage.", dockerc.MaxComposeMembers))
 	case err != nil:
 		slog.Warn("compose project read failed", "error", err)
 		return r.fail("error: the containers of the project could not be read.")
@@ -183,8 +185,17 @@ func (r *composeRun) startAll(ctx context.Context, steps []dockerc.ComposeStep, 
 			return err
 		}
 		m, name, pos := st.Member, composeLabel(st.Member), fmt.Sprintf("(%d of %d)", i+1, len(steps))
-		if skipRunning && m.State == "running" {
+		// A pure start leaves alone what is already up (running, or being
+		// restarted by its own policy) and what is paused (Docker refuses to
+		// start it; unpausing is the container route's job). Both are named, not
+		// failed.
+		if skipRunning && (m.State == "running" || m.State == "restarting") {
 			r.emit(fmt.Sprintf("Skipping %s, already running %s", name, pos))
+			r.skipped++
+			continue
+		}
+		if skipRunning && m.State == "paused" {
+			r.emit(fmt.Sprintf("Skipping %s, paused (unpause it first) %s", name, pos))
 			r.skipped++
 			continue
 		}
@@ -283,7 +294,10 @@ func (r *composeRun) containerFailed(ctx context.Context, verb, name string, err
 // for the same verb and counts a call that may have changed something. changed
 // is only meaningful when err is nil.
 func (r *composeRun) audited(verb, id, key string, changed bool, err error) {
-	if !refusedBeforeWork(err) {
+	// Only a call that changed something, or may have, is an attempt: a 304
+	// no-op (changed false) and a refusal Docker made before doing anything are
+	// not, so a job made of those alone is still reported as not run.
+	if (err == nil && changed) || (err != nil && !refusedBeforeWork(err)) {
 		r.attempted++
 	}
 	if r.audit == nil {
@@ -388,7 +402,7 @@ func composeConditionMet(cond string, d dockerc.ContainerDetail) (met bool, why 
 			return false, "reported unhealthy"
 		case d.Status == "exited" || d.Status == "dead":
 			return false, "stopped before it became healthy"
-		case d.Health == "" && d.Status == "running":
+		case (d.Health == "" || d.Health == "none") && d.Status == "running":
 			return false, "has no health check to wait for"
 		}
 	case dockerc.ConditionCompleted:

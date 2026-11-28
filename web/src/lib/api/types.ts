@@ -310,6 +310,40 @@ export interface ContainerPruneResult {
   resultComplete: boolean
 }
 
+/**
+ * One category of `GET /api/profiles/{name}/docker/usage`. A byte figure is
+ * null when Docker reports it as unknown or negative, or it cannot be summed
+ * without overflow; `count` is always a number.
+ */
+export interface DockerUsageCategory {
+  totalBytes: number | null
+  reclaimableBytes: number | null
+  count: number
+}
+
+/** Answer of `GET /api/profiles/{name}/docker/usage` (docs/api.md 3.41). */
+export interface DockerUsage {
+  images: DockerUsageCategory
+  containers: DockerUsageCategory
+  volumes: DockerUsageCategory
+  buildCache: DockerUsageCategory
+}
+
+/** Body of `POST /api/profiles/{name}/docker/build-cache/prune`. */
+export interface BuildCachePruneRequest {
+  confirm: string
+}
+
+/**
+ * Answer of the build cache prune. The count and bytes are null when Docker
+ * ran the prune but its answer could not be read (`resultComplete` false).
+ */
+export interface BuildCachePruneResult {
+  removedCount: number | null
+  reclaimedBytes: number | null
+  resultComplete: boolean
+}
+
 export interface ContainerStateDetail {
   status: string
   exitCode: number
@@ -634,4 +668,42 @@ export interface MetricEvent {
   cpuPercent: number
   memoryBytes: number
   diskBytes: number | null
+}
+
+export type DockerEventType = 'container' | 'image' | 'volume' | 'network'
+
+export type DockerEventAction =
+  | 'create'
+  | 'start'
+  | 'die'
+  | 'stop'
+  | 'kill'
+  | 'oom'
+  | 'pause'
+  | 'unpause'
+  | 'destroy'
+  | 'health_status'
+  | 'pull'
+  | 'delete'
+  | 'tag'
+  | 'untag'
+  | 'connect'
+  | 'disconnect'
+
+/** SSE event "docker.event": a hint to refetch a Docker list, not state. */
+export interface DockerEvent {
+  profile: string
+  type: DockerEventType
+  action: DockerEventAction
+  /** Full 64 hex container id; container events only. */
+  id?: string
+  /** Plain text container name; container events only, absent when unknown. */
+  name?: string
+  /** Container die only, 0 to 255, absent when Docker gave none. */
+  exitCode?: number
+}
+
+/** SSE event "docker.events_dropped": refresh every Docker list of the profile. */
+export interface DockerEventsDropped {
+  profile: string
 }

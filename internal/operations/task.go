@@ -37,10 +37,12 @@ type TaskRequest struct {
 	// profile, make SubmitTask fail with *TaskBlockedError. The check happens
 	// under the same mutex as the limits, so it cannot race the reservation.
 	RefuseWhileRunning []Action
-	// RefuseWhileProfileRunning lists colima job actions that, while one runs
-	// on THIS profile, make SubmitTask fail with *TaskBlockedError. Checked
-	// under the same mutex as the limits, like RefuseWhileRunning.
-	RefuseWhileProfileRunning []Action
+	// RefuseWhileProfileBusy makes SubmitTask fail with *TaskBlockedError while
+	// ANY colima job holds THIS profile's slot (start, stop, restart, create,
+	// update, delete, the Kubernetes verbs). Checked under the same mutex as the
+	// limits, like RefuseWhileRunning. It is a start-time check only: a job that
+	// takes the slot later does not stop a task that is already running.
+	RefuseWhileProfileBusy bool
 	// Group, when set, replaces the action in the limit key, so several
 	// actions share one MaxPerProfile limit and one duplicate check per
 	// subject (the four Compose project actions share "compose": one job per
@@ -71,38 +73,12 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 		return JobSummary{}, fmt.Errorf("operations: task has no function")
 	}
 	m.mu.Lock()
-	if m.closed {
+	if err := m.checkTaskLocked(r); err != nil {
 		m.mu.Unlock()
-		return JobSummary{}, ErrClosed
-	}
-	for _, s := range m.slots {
-		if s.job != nil && slices.Contains(r.RefuseWhileRunning, s.job.action) {
-			e := &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
-			m.mu.Unlock()
-			return JobSummary{}, e
-		}
-	}
-	if len(r.RefuseWhileProfileRunning) > 0 {
-		if s, ok := m.slots[slotKey(r.Profile)]; ok && s.job != nil && slices.Contains(r.RefuseWhileProfileRunning, s.job.action) {
-			e := &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
-			m.mu.Unlock()
-			return JobSummary{}, e
-		}
+		return JobSummary{}, err
 	}
 	group := taskGroupKey(r.Profile, r.Action, r.Group)
 	dup := group + "\x00" + r.Subject
-	if id, ok := m.taskKeys[dup]; ok {
-		m.mu.Unlock()
-		return JobSummary{}, &TaskBusyError{Err: ErrDuplicateTask, JobID: id}
-	}
-	if r.MaxPerProfile > 0 && m.tasks[group] >= r.MaxPerProfile {
-		id := ""
-		if r.Action == ActionCachePrune {
-			id = m.pruneID
-		}
-		m.mu.Unlock()
-		return JobSummary{}, &TaskBusyError{Err: ErrTooManyTasks, JobID: id}
-	}
 	id := m.allocIDLocked()
 	if id == "" {
 		m.mu.Unlock()
@@ -141,6 +117,46 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 	j.setProc(proc)
 	go m.pump(j, proc)
 	return sum, nil
+}
+
+// checkTaskLocked runs the refusals of SubmitTask that do not reserve anything:
+// ErrClosed, *TaskBlockedError, then ErrDuplicateTask and ErrTooManyTasks (both
+// as *TaskBusyError). The manager mutex must be held.
+func (m *Manager) checkTaskLocked(r TaskRequest) error {
+	if m.closed {
+		return ErrClosed
+	}
+	for _, s := range m.slots {
+		if s.job != nil && slices.Contains(r.RefuseWhileRunning, s.job.action) {
+			return &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
+		}
+	}
+	if r.RefuseWhileProfileBusy {
+		if s, ok := m.slots[slotKey(r.Profile)]; ok && s.job != nil {
+			return &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
+		}
+	}
+	group := taskGroupKey(r.Profile, r.Action, r.Group)
+	if id, ok := m.taskKeys[group+"\x00"+r.Subject]; ok {
+		return &TaskBusyError{Err: ErrDuplicateTask, JobID: id}
+	}
+	if r.MaxPerProfile > 0 && m.tasks[group] >= r.MaxPerProfile {
+		id := ""
+		if r.Action == ActionCachePrune {
+			id = m.pruneID
+		}
+		return &TaskBusyError{Err: ErrTooManyTasks, JobID: id}
+	}
+	return nil
+}
+
+// CheckTask reports what SubmitTask would refuse right now, without starting or
+// reserving anything (Run is not read). It lets a route answer a clean 409 before
+// it does slow work. It is advisory: SubmitTask stays authoritative.
+func (m *Manager) CheckTask(r TaskRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.checkTaskLocked(r)
 }
 
 // releaseTaskLocked gives back the limits a task job held. The manager mutex

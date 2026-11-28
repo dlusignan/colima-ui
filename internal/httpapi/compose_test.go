@@ -611,6 +611,8 @@ func TestComposeWaitFailures(t *testing.T) {
 			"error: dbsvc reported unhealthy. apisvc was not started."},
 		{"no health check", dockerc.ConditionHealthy, []dockerc.ContainerDetail{{Status: "running"}},
 			"error: dbsvc has no health check to wait for. apisvc was not started."},
+		{"health none", dockerc.ConditionHealthy, []dockerc.ContainerDetail{{Status: "running", Health: "none"}},
+			"error: dbsvc has no health check to wait for. apisvc was not started."},
 		{"exited before healthy", dockerc.ConditionHealthy, []dockerc.ContainerDetail{{Status: "exited", ExitCode: 1}},
 			"error: dbsvc stopped before it became healthy. apisvc was not started."},
 		{"nonzero exit", dockerc.ConditionCompleted, []dockerc.ContainerDetail{{Status: "exited", ExitCode: 3}},
@@ -807,15 +809,15 @@ func TestComposeOneJobPerProjectAndAtMostTwoPerProfile(t *testing.T) {
 
 func TestComposeStartRefusedByLifecycleJobInsideSubmit(t *testing.T) {
 	e := newComposeEnv(t)
-	for _, act := range []operations.Action{operations.ActionStop, operations.ActionStart, operations.ActionRestart, operations.ActionDelete} {
+	for _, act := range []operations.Action{operations.ActionStop, operations.ActionStart, operations.ActionRestart, operations.ActionDelete, operations.ActionUpdate, operations.ActionKubernetesStart} {
 		mgr := operations.New(operations.Options{Launcher: holdLauncher{}})
 		if _, err := mgr.Submit(operations.Request{Action: act, Profile: "synthetic-a"}); err != nil {
 			t.Fatal(err)
 		}
 		_, err := mgr.SubmitTask(operations.TaskRequest{
 			Action: operations.ActionComposeStart, Profile: "synthetic-a", Subject: "web", Group: composeGroup,
-			RefuseWhileProfileRunning: profileLifecycleActions,
-			Run:                       func(context.Context, func(string)) error { t.Error("ran"); return nil },
+			RefuseWhileProfileBusy: true,
+			Run:                    func(context.Context, func(string)) error { t.Error("ran"); return nil },
 		})
 		var blocked *operations.TaskBlockedError
 		if !errors.As(err, &blocked) || blocked.Action != act {
@@ -825,8 +827,8 @@ func TestComposeStartRefusedByLifecycleJobInsideSubmit(t *testing.T) {
 		done := make(chan struct{})
 		if _, err := mgr.SubmitTask(operations.TaskRequest{
 			Action: operations.ActionComposeStart, Profile: "synthetic-b", Subject: "web", Group: composeGroup,
-			RefuseWhileProfileRunning: profileLifecycleActions,
-			Run:                       func(context.Context, func(string)) error { close(done); return nil },
+			RefuseWhileProfileBusy: true,
+			Run:                    func(context.Context, func(string)) error { close(done); return nil },
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -869,4 +871,121 @@ func TestComposeJobRefusesDeleteOfItsProfile(t *testing.T) {
 	}
 	close(release)
 	e.waitState(t, id, "succeeded")
+}
+
+func TestComposeStartSkipsPausedAndRestartingContainers(t *testing.T) {
+	e := newComposeEnv(t)
+	ms := webProject("exited")
+	ms[2].State = "paused"     // db
+	ms[1].State = "restarting" // api
+	e.fake.ComposeMembers["web"] = ms
+	j := e.waitState(t, e.accepted(t, "web", "start", ""), "succeeded")
+	if got := join(e.mutations()); got != "Start:33" {
+		t.Fatalf("mutations = %s", got)
+	}
+	out := strings.Join(outputLines(j), "|")
+	if !strings.Contains(out, "Skipping dbsvc, paused (unpause it first) (1 of 3)") || !strings.Contains(out, "Skipping apisvc, already running (2 of 3)") {
+		t.Fatalf("output = %s", out)
+	}
+	if rows := e.rows(t, 2); rows[1] != "docker.compose.start|success|project=web started=1 skipped=2 failed=0 of 3|synthetic-a" {
+		t.Fatalf("rows = %v", rows)
+	}
+	// The wait for a skipped dependency still looks at it (apisvc needs dbsvc healthy).
+}
+
+// A 304 no-op and a refusal made before Docker did anything are not attempts:
+// a job made of those alone is reported as not run.
+func TestComposeNoOpCallsAreNotAttempts(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.ContainerUnchanged = true
+	e.fake.ContainerHook = func(_ context.Context, method, id string) error {
+		if method == "StartContainer" && id == apiID {
+			return dockerc.ErrConflict
+		}
+		return nil
+	}
+	e.waitState(t, e.accepted(t, "web", "start", ""), "failed")
+	rows := e.rows(t, 3)
+	if rows[2] != "docker.compose.start|failed|project=web not run|synthetic-a" {
+		t.Fatalf("rows = %v", rows)
+	}
+	// All no-ops and no failure still succeeds, with honest counts.
+	e2 := newComposeEnv(t)
+	e2.fake.ContainerUnchanged = true
+	e2.waitState(t, e2.accepted(t, "web", "start", ""), "succeeded")
+	if rows := e2.rows(t, 4); rows[3] != "docker.compose.start|success|project=web started=0 skipped=3 failed=0 of 3|synthetic-a" {
+		t.Fatalf("rows = %v", rows)
+	}
+}
+
+// The limits are looked up before Docker is read, so a remove sent during a stop
+// job answers conflict with the running job, not project_running.
+func TestComposeConflictIsAnsweredBeforeDockerIsRead(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.ComposeMembers["web"] = webProject("running")
+	block := make(chan struct{})
+	started := make(chan struct{}, 4)
+	e.fake.ContainerHook = func(ctx context.Context, method, id string) error {
+		if method == "StopContainer" {
+			started <- struct{}{}
+			select {
+			case <-block:
+			case <-ctx.Done():
+			}
+		}
+		return nil
+	}
+	id := e.accepted(t, "web", "stop", "")
+	<-started
+	listed := len(e.fake.CallsTo("ComposeProject"))
+	w := wantErr(t, e.post(t, "web", "remove", `{"confirm":"remove-project"}`), 409, "conflict")
+	if w.Error.Details["jobId"] != id {
+		t.Fatalf("details = %v", w.Error.Details)
+	}
+	e.fake.FailWith("ComposeProject", dockerc.ErrDockerUnavailable)
+	wantErr(t, e.post(t, "web", "start", ""), 409, "conflict")
+	if n := len(e.fake.CallsTo("ComposeProject")); n != listed {
+		t.Fatalf("Docker was read %d more times", n-listed)
+	}
+	close(block)
+	e.waitState(t, id, "succeeded")
+}
+
+func TestComposeTooLargeProject(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.FailWith("ComposeProject", dockerc.ErrProjectTooLarge)
+	w := wantErr(t, e.post(t, "web", "start", ""), 409, "invalid_state")
+	if w.Error.Details["reason"] != "project_too_large" || w.Error.Details["limit"] != float64(dockerc.MaxComposeMembers) {
+		t.Fatalf("details = %v", w.Error.Details)
+	}
+	if len(e.mutations()) != 0 {
+		t.Fatal("mutated")
+	}
+	// Inside the job the same refusal is a failed job that never ran.
+	sum, err := e.mgr.SubmitTask(operations.TaskRequest{
+		Action: operations.ActionComposeStart, Profile: "synthetic-a", Subject: "web", Group: composeGroup,
+		Run: composeTask("synthetic-a", "web", composeStart, e.fake, e.audit, composeTimings{wait: time.Second, poll: time.Millisecond}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := e.waitState(t, sum.ID, "failed")
+	if got := outputLines(j); len(got) != 1 || got[0] != "error: the project has more than 200 containers, which a project job does not manage." {
+		t.Fatalf("output = %v", got)
+	}
+	if rows := e.rows(t, 1); rows[0] != "docker.compose.start|failed|project=web not run|synthetic-a" {
+		t.Fatalf("rows = %v", rows)
+	}
+}
+
+// Restart starts every member, including one that was stopped before.
+func TestComposeRestartStartsPreviouslyStoppedMembers(t *testing.T) {
+	e := newComposeEnv(t)
+	ms := webProject("running")
+	ms[0].State = "exited" // web was already stopped
+	e.fake.ComposeMembers["web"] = ms
+	e.waitState(t, e.accepted(t, "web", "restart", ""), "succeeded")
+	if got := join(e.mutations()); got != "Stop:22 Stop:11 Start:11 Start:22 Start:33" {
+		t.Fatalf("mutations = %s", got)
+	}
 }

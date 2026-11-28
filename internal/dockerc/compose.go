@@ -34,8 +34,12 @@ func composeNames(labels map[string]string) (project, service string) {
 const (
 	composeDependsOnLabel = "com.docker.compose.depends_on"
 	maxDependsOnLen       = 4096
-	maxComposeMembers     = 200
-	maxComposeDeps        = 64
+	// MaxComposeMembers is the most containers a project job manages. A bigger
+	// project is refused with ErrProjectTooLarge instead of acting on a part.
+	MaxComposeMembers  = 200
+	maxComposeMembers  = MaxComposeMembers
+	composeOneoffLabel = "com.docker.compose.oneoff"
+	maxComposeDeps     = 64
 
 	// Dependency conditions of a depends_on entry. A condition the label names
 	// that is not one of these is read as ConditionStarted.
@@ -83,12 +87,23 @@ type ComposeReader interface {
 	// com.docker.compose.project=<project>. The project must pass
 	// ValidComposeProject, else ErrBadName before any request. The filter is
 	// built by code as JSON from the validated name, never by joining text.
-	// A container whose labels do not repeat the project is dropped.
+	// A container whose labels do not repeat the project is dropped, and so is a
+	// one-off container (label com.docker.compose.oneoff=True, made by
+	// `compose run`): it is not a member of the project's services. More than
+	// MaxComposeMembers containers give ErrProjectTooLarge.
 	ComposeProject(ctx context.Context, project string) ([]ComposeMember, error)
 }
 
-// parseDependsOn reads the depends_on label (service:condition:required,...).
-// It is tolerant: an entry with a bad service name, a label that is too long and
+// ErrProjectTooLarge means the project has more than MaxComposeMembers
+// containers, so no job acts on it.
+var ErrProjectTooLarge = errors.New("dockerc: the Compose project has too many containers")
+
+// parseDependsOn reads the depends_on label. Compose writes it as
+// "service:condition:restart" entries joined by commas (checked against
+// docker/compose pkg/compose/depends_on_label.go: the third field is the
+// restart flag, not "required"; the required flag is not stored in the label at
+// all and Compose itself reads every entry back as required). The third field is
+// ignored here, and a dependency is always treated as required. It is tolerant: an entry with a bad service name, a label that is too long and
 // a duplicate service are skipped, an unknown or missing condition is
 // ConditionStarted, and the stronger of two conditions for one service wins.
 func parseDependsOn(label string) []ComposeDependency {
@@ -127,7 +142,7 @@ func (c *httpClient) ComposeProject(ctx context.Context, project string) ([]Comp
 	if !ValidComposeProject(project) {
 		return nil, ErrBadName
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {composeProjectLabel + "=" + project}})
+	filters, err := json.Marshal(map[string][]string{"label": {composeProjectLabel + "=" + project, composeOneoffLabel + "=False"}})
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +164,8 @@ func (c *httpClient) ComposeProject(ctx context.Context, project string) ([]Comp
 		// Docker's filter is trusted for the query, not for the answer: the
 		// label is read again, and a container that does not carry exactly this
 		// project, or has no full id, is never acted on.
-		if !ValidContainerID(r.ID) || r.Labels[composeProjectLabel] != project {
+		if !ValidContainerID(r.ID) || r.Labels[composeProjectLabel] != project ||
+			strings.EqualFold(strings.TrimSpace(r.Labels[composeOneoffLabel]), "true") {
 			continue
 		}
 		name := ""
@@ -165,7 +181,7 @@ func (c *httpClient) ComposeProject(ctx context.Context, project string) ([]Comp
 		}
 		out = append(out, m)
 		if len(out) > maxComposeMembers {
-			return nil, fmt.Errorf("%w: too many containers in the project", ErrDockerUnavailable)
+			return nil, ErrProjectTooLarge
 		}
 	}
 	return out, nil

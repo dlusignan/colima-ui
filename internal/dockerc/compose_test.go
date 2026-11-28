@@ -135,6 +135,10 @@ func TestParseDependsOn(t *testing.T) {
 		{"db:service_completed_successfully:true,db:service_started:true", "db/service_completed_successfully"},
 		{",,:,a:b:c:d:e,../x:service_healthy,ok:service_healthy:true:restart", "a/service_started ok/service_healthy"},
 		{"bad name:service_healthy", ""},
+		// Compose writes service:condition:restart; the third field is ignored
+		// and a "false" never turns a dependency optional.
+		{"db:service_healthy:false", "db/service_healthy"},
+		{"db:service_completed_successfully:true", "db/service_completed_successfully"},
 		{"ünï:service_healthy", ""},
 	}
 	for _, tt := range tests {
@@ -193,13 +197,16 @@ func TestComposeProjectSendsATypedLabelFilter(t *testing.T) {
 	 {"Id":%q,"Names":["/synthetic-api"],"State":"exited","Labels":{"com.docker.compose.project":"web","com.docker.compose.service":"api","com.docker.compose.depends_on":"db:service_healthy:true","secret":"x"}},
 	 {"Id":%q,"Names":["/other"],"State":"running","Labels":{"com.docker.compose.project":"other"}},
 	 {"Id":"short","Names":["/bad"],"State":"running","Labels":{"com.docker.compose.project":"web"}},
-	 {"Id":%q,"Names":["/nolabels"],"State":"running"}
-	]`, cid('a'), cid('b'), cid('c'), cid('d'))}
+	 {"Id":%q,"Names":["/nolabels"],"State":"running"},
+	 {"Id":%q,"Names":["/oneoff"],"State":"running","Labels":{"com.docker.compose.project":"web","com.docker.compose.service":"tool","com.docker.compose.oneoff":"True"}},
+	 {"Id":%q,"Names":["/oneoff2"],"State":"running","Labels":{"com.docker.compose.project":"web","com.docker.compose.service":"tool","com.docker.compose.oneoff":" true"}},
+	 {"Id":%q,"Names":["/explicit-false"],"State":"running","Labels":{"com.docker.compose.project":"web","com.docker.compose.service":"w2","com.docker.compose.oneoff":"False"}}
+	]`, cid('a'), cid('b'), cid('c'), cid('d'), cid('e'), cid('f'), cid('9'))}
 	got, err := d.client(t).ComposeProject(context.Background(), "web")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Service != "db" || got[1].Service != "api" || got[1].State != "exited" ||
+	if len(got) != 3 || got[2].Service != "w2" || got[0].Service != "db" || got[1].Service != "api" || got[1].State != "exited" ||
 		len(got[1].DependsOn) != 1 || got[1].DependsOn[0].Condition != ConditionHealthy {
 		t.Fatalf("members = %+v", got)
 	}
@@ -211,7 +218,7 @@ func TestComposeProjectSendsATypedLabelFilter(t *testing.T) {
 	if err := json.Unmarshal([]byte(u.Query().Get("filters")), &f); err != nil {
 		t.Fatalf("filters: %v", err)
 	}
-	if len(f) != 1 || len(f["label"]) != 1 || f["label"][0] != "com.docker.compose.project=web" || u.Query().Get("all") != "1" {
+	if len(f) != 1 || len(f["label"]) != 2 || f["label"][0] != "com.docker.compose.project=web" || f["label"][1] != "com.docker.compose.oneoff=False" || u.Query().Get("all") != "1" {
 		t.Fatalf("query = %s", u.RawQuery)
 	}
 }
@@ -235,7 +242,12 @@ func TestComposeProjectTooManyContainersFails(t *testing.T) {
 		items = append(items, fmt.Sprintf(`{"Id":"%064x","Names":["/c%d"],"State":"running","Labels":{"com.docker.compose.project":"web"}}`, i+1, i))
 	}
 	d := &composeDocker{body: "[" + strings.Join(items, ",") + "]"}
-	if _, err := d.client(t).ComposeProject(context.Background(), "web"); !errors.Is(err, ErrDockerUnavailable) {
+	if _, err := d.client(t).ComposeProject(context.Background(), "web"); !errors.Is(err, ErrProjectTooLarge) || errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("err = %v", err)
+	}
+	// Exactly the cap is fine.
+	d = &composeDocker{body: "[" + strings.Join(items[:maxComposeMembers], ",") + "]"}
+	if got, err := d.client(t).ComposeProject(context.Background(), "web"); err != nil || len(got) != maxComposeMembers {
+		t.Fatalf("at the cap: %d, %v", len(got), err)
 	}
 }

@@ -393,7 +393,7 @@ func TestTaskRefuseWhileProfileRunningOnlyLooksAtItsProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func(context.Context, func(string)) error { return nil }
-	r := TaskRequest{Action: ActionComposeStart, Profile: "dev", Subject: "web", RefuseWhileProfileRunning: []Action{ActionStop}, Run: run}
+	r := TaskRequest{Action: ActionComposeStart, Profile: "dev", Subject: "web", RefuseWhileProfileBusy: true, Run: run}
 	var blocked *TaskBlockedError
 	if _, err := m.SubmitTask(r); !errors.As(err, &blocked) || blocked.Action != ActionStop || blocked.JobID == "" {
 		t.Fatalf("err = %v", err)
@@ -402,10 +402,18 @@ func TestTaskRefuseWhileProfileRunningOnlyLooksAtItsProfile(t *testing.T) {
 	if _, err := m.SubmitTask(r); err != nil {
 		t.Fatalf("other profile: %v", err)
 	}
-	// A job whose action is not listed does not block.
-	r.Profile, r.Subject, r.RefuseWhileProfileRunning = "dev", "api", []Action{ActionDelete}
+	// Without the flag nothing blocks, and CheckTask sees the same refusals
+	// without reserving anything.
+	r.Profile, r.Subject = "dev", "api"
+	if err := m.CheckTask(r); !errors.As(err, &blocked) {
+		t.Fatalf("CheckTask: %v", err)
+	}
+	r.RefuseWhileProfileBusy = false
+	if err := m.CheckTask(r); err != nil {
+		t.Fatalf("CheckTask without the flag: %v", err)
+	}
 	if _, err := m.SubmitTask(r); err != nil {
-		t.Fatalf("unlisted action: %v", err)
+		t.Fatalf("without the flag: %v", err)
 	}
 }
 

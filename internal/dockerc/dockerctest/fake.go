@@ -32,8 +32,9 @@ import (
 )
 
 var (
-	_ dockerc.Client   = (*Fake)(nil)
-	_ dockerc.Provider = (*Provider)(nil)
+	_ dockerc.Client        = (*Fake)(nil)
+	_ dockerc.EventStreamer = (*Fake)(nil)
+	_ dockerc.Provider      = (*Provider)(nil)
 )
 
 // Call is one recorded call. Method is the Client method name; Args are its
@@ -87,6 +88,11 @@ type Fake struct {
 	// ContainerPrune is the PruneContainers answer.
 	ContainerPrune dockerc.ContainerPruneResult
 
+	// DiskDetail is the DiskUsageDetail answer; BuildCachePrune the
+	// PruneBuildCache answer.
+	DiskDetail      dockerc.DiskUsageDetail
+	BuildCachePrune dockerc.BuildCachePruneResult
+
 	// Results of the image write methods.
 	ImageDetail  dockerc.ImageDetail
 	ImageRemoval dockerc.ImageRemoval
@@ -103,6 +109,14 @@ type Fake struct {
 	// both before use; they are not guarded.
 	PullLines []string
 	PullFunc  func(ctx context.Context, emit func(string)) error
+
+	// EventList is what StreamEvents emits, in order, before it waits for the
+	// context to end. EventsFunc, when set, replaces that: it receives the
+	// emit function and the opened callback (call it once the
+	// stream is open), and its return value is the stream's. Set both before
+	// use; they are not guarded.
+	EventList  []dockerc.Event
+	EventsFunc func(ctx context.Context, emit func(dockerc.Event), opened func()) error
 
 	mu    sync.Mutex
 	calls []Call
@@ -416,6 +430,14 @@ func (f *Fake) PruneContainers(context.Context) (dockerc.ContainerPruneResult, e
 	return zeroOnErr(f.ContainerPrune, f.record("PruneContainers"))
 }
 
+func (f *Fake) DiskUsageDetail(context.Context) (dockerc.DiskUsageDetail, error) {
+	return zeroOnErr(f.DiskDetail, f.record("DiskUsageDetail"))
+}
+
+func (f *Fake) PruneBuildCache(context.Context) (dockerc.BuildCachePruneResult, error) {
+	return zeroOnErr(f.BuildCachePrune, f.record("PruneBuildCache"))
+}
+
 // Provider implements dockerc.Provider. It records the profile of every For
 // call and returns Client, or Err when set.
 type Provider struct {
@@ -442,4 +464,24 @@ func (p *Provider) Profiles() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.profiles)
+}
+
+// StreamEvents records the call and
+// behaves as the Fake's EventList or EventsFunc say. Failing "StreamEvents"
+// with FailWith makes it return that error before opening.
+func (f *Fake) StreamEvents(ctx context.Context, emit func(dockerc.Event), opened func()) error {
+	if err := f.record("StreamEvents"); err != nil {
+		return err
+	}
+	if f.EventsFunc != nil {
+		return f.EventsFunc(ctx, emit, opened)
+	}
+	if opened != nil {
+		opened()
+	}
+	for _, ev := range f.EventList {
+		emit(ev)
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }

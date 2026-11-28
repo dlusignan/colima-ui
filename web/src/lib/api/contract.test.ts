@@ -139,11 +139,15 @@ const mapped: Record<string, Mapping> = {
   '3.39#0': { shape: s.containerRemoveResultShape },
   '3.40#0': { shape: s.containerPruneRequestShape },
   '3.40#1': { shape: s.containerPruneResultShape },
+  '3.41#0': { shape: s.dockerUsageShape },
+  '3.42#0': { shape: s.buildCachePruneRequestShape },
+  '3.42#1': { shape: s.buildCachePruneResultShape },
+  '3.42#2': { shape: s.buildCachePruneResultShape },
   '3.35#0': { shape: s.cachePruneRequestShape, partial: true },
   '3.35#1': { shape: s.cachePruneAcceptedShape },
   '3.30#0': { shape: s.pullImageRequestShape },
   '3.30#1': { shape: s.pullImageAcceptedShape },
-  '3.41#0': { shape: s.composeJobAcceptedShape },
+  '3.42#0': { shape: s.composeJobAcceptedShape },
   '3.13#0': { shape: s.volumeListShape },
   '3.14#0': { shape: s.networkListShape },
   '3.15#0': { shape: s.engineInfoShape },
@@ -172,6 +176,8 @@ const mapped: Record<string, Mapping> = {
   '5.3#0': { shape: s.jobOutputEventShape },
   '5.3#1': { shape: s.jobFinishedEventShape },
   '5.3#2': { shape: s.metricEventShape },
+  '5.3#3': { shape: s.dockerEventShape, partial: true },
+  '5.3#4': { shape: s.dockerEventsDroppedShape },
 }
 
 // Json blocks deliberately not checked. Empty on purpose.

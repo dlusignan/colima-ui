@@ -90,8 +90,7 @@ var (
 // (details.reason project_running) while any container of the project is not
 // stopped, and is never forced and never removes volumes. At most one job per
 // profile and project and MaxComposeJobsPerProfile per profile run at once, and
-// a start, stop, restart or delete job on the profile refuses them (409
-// profile_busy). The per-job action log row (docker.compose.<verb>) is written by
+// any job holding the profile's slot refuses them (409 profile_busy). The per-job action log row (docker.compose.<verb>) is written by
 // the manager's observer when the job ends; audit, when not nil, also gets the
 // per-container rows the container routes write.
 func WithComposeProjects(gate ProfileGate, docker dockerc.Provider, busy ConfigBusy, jobs ComposeJobs, audit ActionRecorder, opts ...ComposeOption) Option {
@@ -163,15 +162,62 @@ func (c *composeRoutes) handler(v composeVerb) apiHandler {
 	}
 }
 
-// submit checks the project against Docker for a clean answer and submits the
-// job. The job reads the project again inside itself and is authoritative.
+// composeRequest is the task request of a project job, without its body.
+func composeRequest(profile, project string, v composeVerb) operations.TaskRequest {
+	return operations.TaskRequest{
+		Action: v.action, Profile: profile, Subject: project, Group: composeGroup,
+		MaxPerProfile: MaxComposeJobsPerProfile, RefuseWhileProfileBusy: true,
+	}
+}
+
+// composeSubmitError maps what CheckTask and SubmitTask refuse with.
+func composeSubmitError(profile, project string, err error) error {
+	var blocked *operations.TaskBlockedError
+	var busy *operations.TaskBusyError
+	switch {
+	case errors.As(err, &blocked):
+		return busyError(profile, blocked.JobID)
+	case errors.Is(err, operations.ErrDuplicateTask):
+		details := map[string]any{"name": project}
+		if errors.As(err, &busy) && busy.JobID != "" {
+			details["jobId"] = busy.JobID
+		}
+		return newAPIError(http.StatusConflict, "conflict",
+			"A job is already running on this Compose project.", details)
+	case errors.Is(err, operations.ErrTooManyTasks):
+		return newAPIError(http.StatusConflict, "conflict",
+			"Too many Compose jobs are running on this profile. Wait for one to finish.",
+			map[string]any{"limit": MaxComposeJobsPerProfile})
+	case errors.Is(err, operations.ErrClosed):
+		return newAPIError(http.StatusServiceUnavailable, "shutting_down", "The backend is shutting down.", nil)
+	}
+	slog.Error("compose job submit failed", "error", err)
+	return errInternal()
+}
+
+// submit checks the manager's limits first (a cheap lookup, so a second job on a
+// busy project answers 409 conflict with the running job even when the project
+// cannot be read or has changed), then reads the project for a clean answer and
+// submits the job. The job reads the project again inside itself and is
+// authoritative, and SubmitTask repeats the limit checks under its lock.
 func (c *composeRoutes) submit(ctx context.Context, cl dockerc.Client, profile, project string, v composeVerb) (operations.JobSummary, error) {
+	req := composeRequest(profile, project, v)
+	if ck, ok := c.jobs.(interface {
+		CheckTask(operations.TaskRequest) error
+	}); ok {
+		if err := ck.CheckTask(req); err != nil {
+			return operations.JobSummary{}, composeSubmitError(profile, project, err)
+		}
+	}
 	rd, ok := cl.(dockerc.ComposeReader)
 	if !ok {
 		slog.Error("docker client cannot list compose projects")
 		return operations.JobSummary{}, errInternal()
 	}
 	members, err := rd.ComposeProject(ctx, project)
+	if errors.Is(err, dockerc.ErrProjectTooLarge) {
+		return operations.JobSummary{}, projectTooLargeError()
+	}
 	if err != nil {
 		return operations.JobSummary{}, err
 	}
@@ -181,42 +227,18 @@ func (c *composeRoutes) submit(ctx context.Context, cl dockerc.Client, profile, 
 	if v == composeRemove && !allStopped(members) {
 		return operations.JobSummary{}, projectRunningError()
 	}
-	sum, err := c.jobs.SubmitTask(operations.TaskRequest{
-		Action: v.action, Profile: profile, Subject: project, Group: composeGroup,
-		MaxPerProfile:             MaxComposeJobsPerProfile,
-		RefuseWhileProfileRunning: profileLifecycleActions,
-		Run:                       composeTask(profile, project, v, cl, c.audit, composeTimings{wait: c.wait, poll: c.poll}),
-	})
-	var blocked *operations.TaskBlockedError
-	var busy *operations.TaskBusyError
-	switch {
-	case err == nil:
-		return sum, nil
-	case errors.As(err, &blocked):
-		return operations.JobSummary{}, busyError(profile, blocked.JobID)
-	case errors.Is(err, operations.ErrDuplicateTask):
-		details := map[string]any{"name": project}
-		if errors.As(err, &busy) && busy.JobID != "" {
-			details["jobId"] = busy.JobID
-		}
-		return operations.JobSummary{}, newAPIError(http.StatusConflict, "conflict",
-			"A job is already running on this Compose project.", details)
-	case errors.Is(err, operations.ErrTooManyTasks):
-		return operations.JobSummary{}, newAPIError(http.StatusConflict, "conflict",
-			"Too many Compose jobs are running on this profile. Wait for one to finish.",
-			map[string]any{"limit": MaxComposeJobsPerProfile})
-	case errors.Is(err, operations.ErrClosed):
-		return operations.JobSummary{}, newAPIError(http.StatusServiceUnavailable, "shutting_down", "The backend is shutting down.", nil)
+	req.Run = composeTask(profile, project, v, cl, c.audit, composeTimings{wait: c.wait, poll: c.poll})
+	sum, err := c.jobs.SubmitTask(req)
+	if err != nil {
+		return operations.JobSummary{}, composeSubmitError(profile, project, err)
 	}
-	slog.Error("compose job submit failed", "error", err)
-	return operations.JobSummary{}, errInternal()
+	return sum, nil
 }
 
-// profileLifecycleActions are the colima jobs that refuse a Compose job on the
-// same profile: they change whether Docker runs at all.
-var profileLifecycleActions = []operations.Action{
-	operations.ActionStart, operations.ActionStop, operations.ActionRestart,
-	operations.ActionDelete, operations.ActionCreate,
+func projectTooLargeError() *APIError {
+	return newAPIError(http.StatusConflict, "invalid_state",
+		"This project has more containers than a project job manages.",
+		map[string]any{"reason": "project_too_large", "limit": dockerc.MaxComposeMembers})
 }
 
 func projectRunningError() *APIError {

@@ -218,7 +218,12 @@ func readBoundedLine(r *bufio.Reader, max int) (line []byte, tooLong bool, err e
 	for {
 		chunk, rerr := r.ReadSlice('\n')
 		if !tooLong {
-			if len(line)+len(chunk) > max {
+			// The line ending does not count towards the cap.
+			n := len(chunk)
+			if rerr == nil {
+				n = len(bytes.TrimRight(chunk, "\r\n"))
+			}
+			if len(line)+n > max {
 				tooLong, line = true, nil
 			} else {
 				line = append(line, chunk...)

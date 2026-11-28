@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
@@ -336,6 +337,29 @@ func TestFakeComposeProjectValidatesAndFiltersByProject(t *testing.T) {
 	}
 	f.FailWith("ComposeProject", dockerc.ErrDockerUnavailable)
 	if _, err := f.ComposeProject(ctx, "web"); !errors.Is(err, dockerc.ErrDockerUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestFakeStreamEvents(t *testing.T) {
+	f := &Fake{EventList: []dockerc.Event{{Type: "image", Action: "pull"}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	var got []dockerc.Event
+	opened := 0
+	done := make(chan error, 1)
+	go func() {
+		done <- f.StreamEvents(ctx, func(e dockerc.Event) { got = append(got, e) }, func() { opened++ })
+	}()
+	for len(f.CallsTo("StreamEvents")) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || len(got) != 1 || opened != 1 {
+		t.Fatalf("err %v, got %v, opened %d", err, got, opened)
+	}
+	boom := errors.New("boom")
+	f.FailWith("StreamEvents", boom)
+	if err := f.StreamEvents(context.Background(), func(dockerc.Event) {}, nil); err != boom {
 		t.Fatalf("err = %v", err)
 	}
 }
