@@ -56,6 +56,38 @@ export function useEventListener<K extends keyof EventMap>(
   )
 }
 
+/**
+ * `useLatestMetric` for components that may render without a stream provider (it answers undefined there).
+ * Rows of the Containers table use it so a missing stream only means "no live value", never a crash.
+ */
+export function useOptionalLatestMetric(profile: string, scope: string): MetricEvent | undefined {
+  const metrics = useContext(EventStreamContext)?.metrics
+  return useSyncExternalStore(
+    metrics ? metrics.subscribe : noopSubscribe,
+    () => metrics?.getSnapshot(profile, scope),
+  )
+}
+
+/** `useEventListener` that does nothing without a stream provider. */
+export function useOptionalEventListener<K extends keyof EventMap>(
+  type: K,
+  listener: (event: EventMap[K]) => void,
+  filter?: EventFilter,
+): void {
+  const client = useContext(EventStreamContext)?.client
+  const ref = useRef(listener)
+  useEffect(() => {
+    ref.current = listener
+  })
+  const profile = filter?.profile
+  const jobId = filter?.jobId
+  const scope = filter?.scope
+  useEffect(
+    () => client?.subscribe(type, (e) => ref.current(e), { profile, jobId, scope }),
+    [client, type, profile, jobId, scope],
+  )
+}
+
 export function useLatestMetric(profile: string, scope = 'vm'): MetricEvent | undefined {
   const { metrics } = useEventStreamContext()
   return useSyncExternalStore(metrics.subscribe, () => metrics.getSnapshot(profile, scope))

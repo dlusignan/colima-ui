@@ -5,6 +5,8 @@ export {
   useEventListener,
   useJobOutput,
   useLatestMetric,
+  useOptionalEventListener,
+  useOptionalLatestMetric,
   useStreamConnected,
 } from './hooks'
 export type * from './types'

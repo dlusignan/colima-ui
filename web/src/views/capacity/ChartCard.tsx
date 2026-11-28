@@ -9,7 +9,8 @@ export interface ChartCardProps {
   buffer: SeriesBuffer
   seriesKey: SeriesKey
   colorIndex: 0 | 1 | 2
-  limit: number
+  /** The allocated value, or null when there is none (no dashed line, no Allocated column). */
+  limit: number | null
   formatValue: (value: number) => string
 }
 
@@ -22,12 +23,13 @@ const timeFmt = new Intl.DateTimeFormat('en-US', {
 function describe(
   title: string,
   used: number | null | undefined,
-  limit: number,
+  limit: number | null,
   format: (v: number) => string,
 ): string {
   if (used === null || used === undefined) {
-    return `${title}: no reading yet. Allocated ${format(limit)}.`
+    return limit === null ? `${title}: no reading yet.` : `${title}: no reading yet. Allocated ${format(limit)}.`
   }
+  if (limit === null) return `${title}: ${format(used)} used, no limit.`
   const pct = limit > 0 ? Math.round((used / limit) * 100) : 0
   return `${title}: ${format(used)} used of ${format(limit)} allocated (${pct}%).`
 }
@@ -55,7 +57,7 @@ export function ChartCard({
         <h3 className="text-sm font-semibold">{title}</h3>
         <p className="flex items-center gap-3 text-xs text-muted-foreground">
           <span>Used (solid)</span>
-          <span>Allocated (dashed): {formatValue(limit)}</span>
+          {limit !== null && <span>Allocated (dashed): {formatValue(limit)}</span>}
         </p>
       </div>
       <p className="text-xs text-muted-foreground">{help}</p>
@@ -86,7 +88,7 @@ export function ChartCard({
                 <tr>
                   <th scope="col">Time</th>
                   <th scope="col">Used</th>
-                  <th scope="col">Allocated</th>
+                  {limit !== null && <th scope="col">Allocated</th>}
                 </tr>
               </thead>
               <tbody>
@@ -96,7 +98,7 @@ export function ChartCard({
                     <tr key={p.t}>
                       <td>{timeFmt.format(new Date(p.t * 1000))}</td>
                       <td>{v === null ? 'no reading' : formatValue(v)}</td>
-                      <td>{formatValue(limit)}</td>
+                      {limit !== null && <td>{formatValue(limit)}</td>}
                     </tr>
                   )
                 })}
