@@ -58,7 +58,7 @@ describe('container actions', () => {
     ['Restarting (1) 5 seconds ago', 'restarting', ['Remove synthetic-web']],
   ])('status %s offers the right buttons', async (status, state, expected) => {
     setup([make({ status, state })])
-    await screen.findByRole('table')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
     const found = names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Inspect') && !n.startsWith('Remove all'))
     expect(found).toEqual(expected)
     expect(screen.getByRole('button', { name: 'Inspect synthetic-web' })).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('container actions', () => {
 
   it('offers no actions and no inspect for a row without a full id', async () => {
     setup([make({ fullId: '' })])
-    await screen.findByRole('table')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
     expect(names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Remove all'))).toEqual([])
   })
 
@@ -175,9 +175,11 @@ describe('container actions', () => {
 })
 
 describe('container groups', () => {
-  const headers = () => screen.getAllByRole('columnheader').filter((h) => h.getAttribute('scope') === 'colgroup')
+  const running = () => screen.getByRole('table', { name: 'Running containers in dev' })
+  const stopped = () => screen.getByRole('table', { name: 'Stopped containers in dev' })
+  const heading = (n: string) => screen.getByRole('heading', { level: 4, name: n })
 
-  it('splits running and paused from exited, crashed and other, with counts', async () => {
+  it('splits running and paused from exited, crashed and other into two tables, with counts', async () => {
     setup([
       make({ id: '1', name: 'a-up', status: 'Up 1 hour', state: 'running' }),
       make({ id: '2', name: 'b-down', status: 'Exited (0) 1 hour ago', state: 'exited' }),
@@ -185,26 +187,60 @@ describe('container groups', () => {
       make({ id: '4', name: 'd-crash', status: 'Exited (1) 1 hour ago', state: 'exited' }),
       make({ id: '5', name: 'e-new', status: 'Created', state: 'created' }),
     ])
-    await screen.findByRole('table')
-    const h = headers()
-    expect(h.map((x) => x.textContent)).toEqual(['Running (2)', 'Stopped (3)Remove all stopped'])
-    expect(h.every((x) => x.getAttribute('colspan') === '9')).toBe(true)
-    const [run, stop] = screen.getAllByRole('rowgroup').slice(1)
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    expect(heading('Running (2)')).toBeInTheDocument()
+    expect(heading('Stopped (3)')).toBeInTheDocument()
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    const run = running()
+    const stop = stopped()
     expect(within(run).getByText('a-up')).toBeInTheDocument()
     expect(within(run).getByText('c-paused')).toBeInTheDocument()
     expect(within(run).getByText('(paused)')).toBeInTheDocument()
+    expect(within(run).getByRole('button', { name: 'Unpause c-paused' })).toBeInTheDocument()
     for (const n of ['b-down', 'd-crash', 'e-new']) expect(within(stop).getByText(n)).toBeInTheDocument()
+    expect(within(stop).queryByText('a-up')).not.toBeInTheDocument()
     expect(within(stop).getByText('(crashed)')).toBeInTheDocument()
     expect(within(stop).getByRole('button', { name: 'Start b-down' })).toBeInTheDocument()
   })
 
-  it('draws no empty group', async () => {
+  it('draws an empty Stopped table with its count and a muted line', async () => {
     setup([make({ status: 'Up 1 hour', state: 'running' })])
-    await screen.findByRole('table')
-    expect(headers().map((x) => x.textContent)).toEqual(['Running (1)'])
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    expect(heading('Stopped (0)')).toBeInTheDocument()
+    expect(within(stopped()).getByText('No stopped containers.')).toBeInTheDocument()
+    expect(within(running()).queryByText('No running containers.')).not.toBeInTheDocument()
   })
 
-  it('moves a row to the other group when the refetch changes its state', async () => {
+  it('draws an empty Running table with its count and a muted line', async () => {
+    setup([make({ status: 'Exited (0) 1 hour ago', state: 'exited' })])
+    await screen.findByRole('table', { name: 'Stopped containers in dev' })
+    expect(heading('Running (0)')).toBeInTheDocument()
+    expect(within(running()).getByText('No running containers.')).toBeInTheDocument()
+  })
+
+  it('gives both tables the same fixed column layout', async () => {
+    setup([
+      make({ id: '1', name: 'a-up', status: 'Up 1 hour', state: 'running' }),
+      make({ id: '2', name: 'b-down', status: 'Exited (0) 1 hour ago', state: 'exited' }),
+    ])
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    const cols = (t: HTMLElement) => Array.from(t.querySelectorAll('col')).map((c) => c.className)
+    expect(running().className).toContain('table-fixed')
+    expect(stopped().className).toContain('table-fixed')
+    expect(cols(running())).toHaveLength(9)
+    expect(cols(running())).toEqual(cols(stopped()))
+  })
+
+  it('has no accessibility violations with both tables', async () => {
+    setup([
+      make({ id: '1', name: 'a-up', status: 'Up 1 hour', state: 'running' }),
+      make({ id: '2', name: 'b-down', status: 'Exited (0) 1 hour ago', state: 'exited' }),
+    ])
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    await expectNoA11yViolations(document.body)
+  })
+
+  it('moves a row to the other table when the refetch changes its state', async () => {
     const { get, act, user } = setup([make({ status: 'Up 1 hour', state: 'running' })])
     await screen.findByText('Running (1)')
     act.mockResolvedValue({ changed: true })
@@ -212,7 +248,10 @@ describe('container groups', () => {
     await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
     expect(await screen.findByText('Stopped (1)')).toBeInTheDocument()
-    expect(screen.queryByText('Running (1)')).not.toBeInTheDocument()
+    expect(screen.getByText('Running (0)')).toBeInTheDocument()
+    expect(within(stopped()).getByText('synthetic-web')).toBeInTheDocument()
+    expect(within(running()).queryByText('synthetic-web')).not.toBeInTheDocument()
+    expect(within(running()).getByText('No running containers.')).toBeInTheDocument()
   })
 })
 
@@ -277,7 +316,7 @@ describe('port links', () => {
         ],
       }),
     ])
-    await screen.findByRole('table')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
     const link = screen.getByRole('link', { name: '8080:80/tcp' })
     expect(link).toHaveAttribute('href', 'http://localhost:8080')
     expect(link).toHaveAttribute('target', '_blank')
@@ -305,7 +344,7 @@ describe('container remove', () => {
       make({ id: '2', fullId: '2'.repeat(64), name: 'paused', status: 'Up 1 hour (Paused)', state: 'paused' }),
       make({ id: '3', fullId: '3'.repeat(64), name: 'down', ...EXITED }),
     ])
-    await screen.findByRole('table')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
     expect(screen.getByRole('button', { name: 'Remove down' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove up' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove paused' })).not.toBeInTheDocument()
@@ -395,16 +434,16 @@ describe('remove all stopped', () => {
 
   it('has no button for an empty Stopped group', async () => {
     setupPrune([make({ status: 'Up 1 hour', state: 'running' })])
-    await screen.findByRole('table')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
     expect(screen.queryByRole('button', { name: 'Remove all stopped containers' })).not.toBeInTheDocument()
   })
 
-  it('keeps the header spanning all columns and lists the known names', async () => {
+  it('puts the button in the Stopped heading and lists the known names', async () => {
     const { prune, user } = setupPrune(two())
     prune.mockResolvedValue(result())
-    await screen.findByRole('table')
-    const header = screen.getAllByRole('columnheader').find((h) => h.getAttribute('scope') === 'colgroup' && /Stopped/.test(h.textContent ?? ''))
-    expect(header).toHaveAttribute('colspan', '9')
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    const header = screen.getByRole('heading', { level: 4, name: 'Stopped (1)' }).parentElement as HTMLElement
+    expect(within(header).getByRole('button', { name: 'Remove all stopped containers' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Remove all stopped containers' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText(/every stopped container of this VM at the moment you confirm/)).toBeInTheDocument()
