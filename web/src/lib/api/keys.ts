@@ -12,6 +12,7 @@ export const queryKeys = {
   metricsRange: (name: string, scope: string, rangeId: string) =>
     ['profiles', name, 'metrics', scope, rangeId] as const,
   containers: (name: string) => ['profiles', name, 'containers'] as const,
+  container: (name: string, id: string) => ['profiles', name, 'container', id] as const,
   containerLogs: (name: string, id: string, tail: number) =>
     ['profiles', name, 'container-logs', id, tail] as const,
   sshConfig: (name: string) => ['profiles', name, 'ssh-config'] as const,

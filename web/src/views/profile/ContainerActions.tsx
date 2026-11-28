@@ -8,10 +8,20 @@ const ACTIONS: Record<ContainerActionName, { label: string }> = {
   start: { label: 'Start' },
   stop: { label: 'Stop' },
   restart: { label: 'Restart' },
+  pause: { label: 'Pause' },
+  unpause: { label: 'Unpause' },
+}
+
+const DESCRIBE: Record<ContainerActionName, (name: string) => string> = {
+  start: (n) => `Start the container ${n}.`,
+  stop: (n) => `The container ${n} goes down briefly while it stops.`,
+  restart: (n) => `The container ${n} goes down briefly while it restarts.`,
+  pause: (n) => `Freeze every process in the container ${n}. It keeps its memory until you unpause it.`,
+  unpause: (n) => `Resume the processes of the container ${n}.`,
 }
 
 /**
- * Start, stop and restart for one table row. Renders nothing for a row without a full id (the
+ * Inspect, start, stop and restart for one table row. Renders nothing for a row without a full id (the
  * routes accept only the 64 character id) or a state with no action.
  */
 export function ContainerActions({
@@ -20,17 +30,18 @@ export function ContainerActions({
   health,
   runner,
   disabledReason,
+  onInspect,
 }: {
   name: string
   fullId: string
   health: ContainerHealth
   runner: ContainerActionRunner
   disabledReason?: string
+  onInspect: (id: string) => void
 }) {
   if (fullId === '') return null
   const actions: DockerAction[] = actionsFor(health).map((action) => {
     const { label } = ACTIONS[action]
-    const down = action !== 'start'
     return {
       id: action,
       label,
@@ -39,13 +50,16 @@ export function ContainerActions({
       disabledReason: disabledReason ?? (runner.pending && runner.activeId !== fullId ? 'Another container action is running.' : undefined),
       confirm: {
         title: `${label} ${name}?`,
-        description: down
-          ? `The container ${name} goes down briefly while it ${action === 'stop' ? 'stops' : 'restarts'}.`
-          : `Start the container ${name}.`,
+        description: DESCRIBE[action](name),
         confirmLabel: label,
         cancelLabel: 'Cancel',
       },
     }
   })
-  return <RowActions object={name} actions={actions} />
+  return (
+    <RowActions
+      object={name}
+      actions={[{ id: 'inspect', label: 'Inspect', onSelect: () => onInspect(fullId) }, ...actions]}
+    />
+  )
 }

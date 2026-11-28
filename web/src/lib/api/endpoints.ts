@@ -5,6 +5,7 @@ import type {
   CachePruneRequest,
   ConfigUpdate,
   ContainerActionResult,
+  ContainerDetail,
   CreateProfileRequest,
   CreateNetworkRequest,
   CreateVolumeRequest,
@@ -138,8 +139,10 @@ export const api = {
   getContainers: (name: string, signal?: AbortSignal) =>
     request<ContainerList>('GET', `/api/profiles/${enc(name)}/containers`, { signal }),
   /** `id` is the full 64 character `fullId`, never the short id (docs/api.md 3.36). No body. */
-  containerAction: (name: string, id: string, action: 'start' | 'stop' | 'restart') =>
+  containerAction: (name: string, id: string, action: 'start' | 'stop' | 'restart' | 'pause' | 'unpause') =>
     request<ContainerActionResult>('POST', `/api/profiles/${enc(name)}/containers/${enc(id)}/${action}`),
+  getContainer: (name: string, id: string, signal?: AbortSignal) =>
+    request<ContainerDetail>('GET', `/api/profiles/${enc(name)}/containers/${enc(id)}`, { signal }),
   getContainerLogs: (name: string, id: string, tail?: number, signal?: AbortSignal) =>
     request<ContainerLogs>(
       'GET',

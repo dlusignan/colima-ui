@@ -27,3 +27,13 @@ export function formatPorts(ports: ContainerPort[]): string[] {
   })
   return [...new Set(labels)]
 }
+
+/**
+ * The link for one `formatPorts` label: `http://localhost:{hostPort}` for a published TCP port, null for
+ * an exposed-only port or any other protocol. The port number comes from the validated list, never the label text.
+ */
+export function portUrl(label: string, ports: ContainerPort[]): string | null {
+  const p = ports.find((x) => x.hostPort && `${x.hostPort}:${x.containerPort}/${x.protocol}` === label)
+  if (!p || p.protocol !== 'tcp' || !p.hostPort || !Number.isInteger(p.hostPort)) return null
+  return `http://localhost:${p.hostPort}`
+}

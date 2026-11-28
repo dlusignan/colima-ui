@@ -2,11 +2,13 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api/client'
 import { ContainerActions } from './ContainerActions'
 import { useContainerActionRunner } from './useContainerActionRunner'
+import { useState } from 'react'
+import { ContainerInspectDialog } from './ContainerInspectDialog'
 import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
-import { containerHealth, formatPorts } from '@/lib/containerStatus'
+import { containerHealth, formatPorts, portUrl } from '@/lib/containerStatus'
 import { formatBytes, formatRelativeTime } from '@/lib/format'
-import type { Container, Profile } from '@/lib/api/types'
+import type { Container, ContainerPort, Profile } from '@/lib/api/types'
 
 const dotClass = {
   running: 'bg-success',
@@ -43,6 +45,19 @@ function splitGroups(list: Container[]) {
   ].filter((g) => g.items.length > 0)
 }
 
+/** One port line; a published TCP host port links to localhost in a new tab, an exposed-only port stays text. */
+function PortLabel({ label, ports }: { label: string; ports: ContainerPort[] }) {
+  const url = portUrl(label, ports)
+  if (url === null) return <div>{label}</div>
+  return (
+    <div>
+      <a href={url} target="_blank" rel="noopener noreferrer" title={`Open ${url}`} className="underline underline-offset-4">
+        {label}
+      </a>
+    </div>
+  )
+}
+
 const note = 'rounded-lg border border-border px-3 py-3 text-sm text-muted-foreground'
 
 function errorText(error: unknown): string {
@@ -66,6 +81,7 @@ export function ContainersPanel({
   unavailable?: boolean
 }) {
   const runner = useContainerActionRunner(profile.name)
+  const [inspecting, setInspecting] = useState<string | null>(null)
   const actionsOff = unavailable
     ? 'Colima is unavailable.'
     : busy
@@ -142,7 +158,7 @@ export function ContainersPanel({
                     {ports.length === 0 ? (
                       <span className="font-sans">None</span>
                     ) : (
-                      ports.map((p) => <div key={p}>{p}</div>)
+                      ports.map((p) => <PortLabel key={p} label={p} ports={c.ports} />)
                     )}
                   </td>
                   <td className="hidden px-3 py-2 lg:table-cell">
@@ -162,6 +178,7 @@ export function ContainersPanel({
                       health={health}
                       runner={runner}
                       disabledReason={actionsOff}
+                      onInspect={setInspecting}
                     />
                   </td>
                 </tr>
@@ -188,6 +205,7 @@ export function ContainersPanel({
         </Link>
       </div>
       {body}
+      <ContainerInspectDialog profile={profile.name} container={inspecting} onClose={() => setInspecting(null)} />
     </section>
   )
 }
