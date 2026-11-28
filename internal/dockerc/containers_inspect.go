@@ -64,14 +64,14 @@ type ContainerDetail struct {
 }
 
 // plainText returns s when it is valid UTF-8 of at most max bytes with no
-// control, format (zero width, bidirectional) or line separator characters,
+// control, format (zero width, bidirectional), line separator or non-ASCII space characters, and no leading or trailing space,
 // else "".
 func plainText(s string, max int) string {
-	if len(s) > max || !utf8.ValidString(s) {
+	if len(s) > max || !utf8.ValidString(s) || s != strings.TrimSpace(s) {
 		return ""
 	}
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == ' ' || r == ' ' || unicode.Is(unicode.Cf, r) {
+		if (r != ' ' && unicode.Is(unicode.Zs, r)) || r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == ' ' || r == ' ' || unicode.Is(unicode.Cf, r) {
 			return ""
 		}
 	}
@@ -96,7 +96,11 @@ func (c *httpClient) InspectContainer(ctx context.Context, id string) (Container
 	if !ValidContainerID(id) {
 		return ContainerDetail{}, ErrBadName
 	}
-	resp, _, cancel, err := c.do(ctx, c.listTimeout, "/containers/"+id+"/json", nil,
+	t, err := containerTarget(id, "/json")
+	if err != nil {
+		return ContainerDetail{}, err
+	}
+	resp, callCtx, cancel, err := c.do(ctx, c.listTimeout, t.path, nil,
 		map[int]error{404: ErrObjectNotFound, 409: fmt.Errorf("%w: unexpected status 409", ErrDockerUnavailable)})
 	if err != nil {
 		return ContainerDetail{}, err
@@ -105,7 +109,7 @@ func (c *httpClient) InspectContainer(ctx context.Context, id string) (Container
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody+1))
 	if err != nil {
-		return ContainerDetail{}, fmt.Errorf("%w: read failed", ErrDockerUnavailable)
+		return ContainerDetail{}, c.transportErr(ctx, callCtx)
 	}
 	if int64(len(body)) > c.maxBody {
 		return ContainerDetail{}, fmt.Errorf("%w: response too large", ErrDockerUnavailable)
@@ -142,8 +146,10 @@ type rawContainerInspect struct {
 			Name              string `json:"Name"`
 			MaximumRetryCount int    `json:"MaximumRetryCount"`
 		} `json:"RestartPolicy"`
-		Memory   int64 `json:"Memory"`
-		NanoCPUs int64 `json:"NanoCpus"`
+		Memory    int64 `json:"Memory"`
+		NanoCPUs  int64 `json:"NanoCpus"`
+		CPUQuota  int64 `json:"CpuQuota"`
+		CPUPeriod int64 `json:"CpuPeriod"`
 	} `json:"HostConfig"`
 	Mounts []struct {
 		Type        string `json:"Type"`
@@ -185,8 +191,13 @@ func (r rawContainerInspect) detail() ContainerDetail {
 		m := r.HostConfig.Memory
 		d.MemoryLimit = &m
 	}
-	if r.HostConfig.NanoCPUs > 0 {
+	switch {
+	case r.HostConfig.NanoCPUs > 0:
 		cpus := float64(r.HostConfig.NanoCPUs) / 1e9
+		d.CPULimit = &cpus
+	case r.HostConfig.CPUQuota > 0 && r.HostConfig.CPUPeriod > 0:
+		// --cpu-quota with --cpu-period: quota/period CPUs.
+		cpus := float64(r.HostConfig.CPUQuota) / float64(r.HostConfig.CPUPeriod)
 		d.CPULimit = &cpus
 	}
 	for key, binds := range r.NetworkSettings.Ports {

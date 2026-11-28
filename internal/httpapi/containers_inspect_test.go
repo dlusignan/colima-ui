@@ -181,3 +181,16 @@ func TestContainerInspectIsGetOnlyAndNeedsToken(t *testing.T) {
 	}
 	noDockerCall(t, e)
 }
+
+func TestContainerInspectBodyRules(t *testing.T) {
+	// Like every route without a body: empty or {} is fine, anything else is 400.
+	for _, body := range []string{"junk", `{"a":1}`, `[]`, `null`} {
+		e := newCAEnv()
+		wantErr(t, e.do(t, "GET", caBase+caID64, body), 400, "bad_request")
+		noDockerCall(t, e)
+	}
+	e := newCAEnv()
+	if rec := e.do(t, "GET", caBase+caID64, "{}"); rec.Code != 200 {
+		t.Fatalf("{}: %d", rec.Code)
+	}
+}

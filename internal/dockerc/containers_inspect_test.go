@@ -207,3 +207,41 @@ func TestInspectContainerUnreachableDocker(t *testing.T) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+func TestInspectContainerCPULimitFromQuota(t *testing.T) {
+	for _, tc := range []struct {
+		hc   string
+		want *float64
+	}{
+		{`{"CpuQuota":150000,"CpuPeriod":100000}`, ptrF(1.5)},
+		{`{"NanoCpus":2000000000,"CpuQuota":50000,"CpuPeriod":100000}`, ptrF(2)},
+		{`{"CpuQuota":150000}`, nil},
+		{`{"CpuQuota":150000,"CpuPeriod":0}`, nil},
+		{`{"CpuQuota":-1,"CpuPeriod":100000}`, nil},
+		{`{"CpuQuota":0,"CpuPeriod":100000}`, nil},
+	} {
+		c, _, _ := recordingDocker(t, 200, `{"Id":"`+synthID64+`","HostConfig":`+tc.hc+`}`)
+		d, err := c.InspectContainer(context.Background(), synthID64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (d.CPULimit == nil) != (tc.want == nil) || (tc.want != nil && *d.CPULimit != *tc.want) {
+			t.Errorf("%s: limit = %v", tc.hc, d.CPULimit)
+		}
+	}
+}
+
+func ptrF(f float64) *float64 { return &f }
+
+func TestPlainTextRejectsLookalikeSpaces(t *testing.T) {
+	for _, s := range []string{"/data\u00a0", "\u00a0/data", "/da\u00a0ta", "/data ", " /data", "/da\u2003ta", "/da\u3000ta", "/da\tta", "/data\u200b"} {
+		if plainText(s, 100) != "" {
+			t.Errorf("%q accepted", s)
+		}
+	}
+	for _, s := range []string{"/data", "/my data", "/srv/\u00e9t\u00e9"} {
+		if plainText(s, 100) != s {
+			t.Errorf("%q refused", s)
+		}
+	}
+}

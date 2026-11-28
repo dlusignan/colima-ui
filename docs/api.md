@@ -1451,7 +1451,7 @@ Errors, on top of the shared ones of 1.3:
 | `422` | `invalid_request` | The id is not a container id (`details.fields.id`) |
 | `502` | `docker_unavailable` | The socket is missing or not answering, Docker answered with an error, or it did not answer in time |
 
-Docker's error text is never returned. One action log row is written per request that reaches Docker, with the action `docker.container.start`, `.stop`, `.restart`, `.pause` or `.unpause`, and as `detail` the first 12 characters of the id followed by `changed=true`, `changed=false` or `changed=unknown`. The `304` case is a `success` row with `changed=false`. A `failed` row says `changed=false` when Docker refused (`404`, `409`, or the VM not running) and `changed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out), because the container may have changed. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
+Docker's error text is never returned. One action log row is written per request that reaches Docker, with the action `docker.container.start`, `.stop`, `.restart`, `.pause` or `.unpause`, and as `detail` the first 12 characters of the id followed by `changed=true`, `changed=false` or `changed=unknown`. The `304` case is a `success` row with `changed=false`. A `failed` row says `changed=false` when Docker refused (`404`, `409`, or the VM not running) and `changed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx` or any other unexpected status such as a `304` on restart, pause or unpause, which is a `502`, or the call timed out), because the container may have changed. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
 
 ### 3.37 `GET /api/profiles/{name}/contents`
 
@@ -1480,7 +1480,7 @@ The numbers are a snapshot: the three reads are separate calls, and a delete (3.
 
 ### 3.38 `GET /api/profiles/{name}/containers/{id}`
 
-Token: yes. Request body: none. Details of one container, for an inspect dialog. It is a read: no busy check and no action log row, so clients must fetch it once when the dialog opens and must not poll it. `{id}` follows the rule of 3.36: the full 64 lowercase hex characters, else `422 invalid_request` with `details.fields.id` before Docker is contacted. It makes one Docker call, `GET /containers/{id}/json`, with the 5 second read budget and an 8 MiB cap on Docker's answer.
+Token: yes. Request body: none (empty or `{}`; anything else is `400 bad_request`, as in 1.3). Details of one container, for an inspect dialog. It is a read: no busy check and no action log row, so clients must fetch it once when the dialog opens and must not poll it. `{id}` follows the rule of 3.36: the full 64 lowercase hex characters, else `422 invalid_request` with `details.fields.id` before Docker is contacted. It makes one Docker call, `GET /containers/{id}/json`, with the 5 second read budget and an 8 MiB cap on Docker's answer.
 
 The answer is an allowlist. Only the fields below are decoded from Docker's reply. The environment (`Config.Env`), the command and entrypoint (`Config.Cmd`, `Config.Entrypoint`, `Path`, `Args`), the labels, the state error text, health check output, log and hosts file paths and Docker's raw JSON are never read or returned, because they often hold secrets or host paths. Free text that is returned (image reference, mount paths, names) is dropped when it is not plain: control and format characters, invalid UTF-8 or an over-long value.
 
@@ -1512,8 +1512,8 @@ Response `200`:
 
 1. `name` is the container name without the leading slash, or the 12 character id when Docker's name is not a plain name. `image` is the reference the container was created from, `""` when it is not a valid reference.
 2. `state.status` is Docker's state word (`running`, `paused`, `exited`, ...); `startedAt` and `finishedAt` are `null` when Docker has no time (never started, still running). `health` is `null` when the container has no health check.
-3. `ports` has the shape and order of 3.10. `mounts` are sorted by destination and capped at 100; `source` is the host path of a bind mount, the volume name of a volume mount (never the engine's own path) and `""` otherwise. `networks` are sorted by name and capped at 50; `ipAddress` is `null` when there is none.
-4. `memoryLimitBytes` and `cpuLimit` (CPUs, from Docker's `NanoCpus`) are `null` when no limit is set. `platform` is `""` when unknown.
+3. `ports` has the shape and order of 3.10. `ports` are capped at 200. `mounts` are sorted by destination and capped at 100; `source` is the host path of a bind mount, the volume name of a volume mount (never the engine's own path) and `""` otherwise. `networks` are sorted by name and capped at 50; `ipAddress` is `null` when there is none.
+4. `memoryLimitBytes` and `cpuLimit` (CPUs, from Docker's `NanoCpus`, else `CpuQuota` divided by `CpuPeriod` when both are positive) are `null` when no limit is set. Other CPU limits (shares, cpuset) are not shown. `platform` is `""` when unknown.
 
 Errors, on top of the shared ones of 1.3: `404` `not_found` (Docker does not know the id; `details.name` is the validated id), `409` `invalid_state` (the VM is not running, or the profile does not use Docker), `422` `invalid_request` (the id is not a container id), `502` `docker_unavailable` (the socket is missing or not answering, Docker answered with an error or an unreadable or oversized body, or it answered for another id). Docker's error text is never returned.
 
