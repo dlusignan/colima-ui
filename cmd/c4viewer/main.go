@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"runtime"
 	"strconv"
@@ -130,18 +129,16 @@ func loopbackHost(hostport string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
 }
 
-// openBrowser is best effort: failures are ignored.
+// openBrowser is best effort: failures are ignored. It is macOS only and uses
+// os.StartProcess rather than os/exec, because only internal/colima may import
+// os/exec (see the guard test there).
 func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "linux":
-		cmd = exec.Command("xdg-open", url)
-	default:
+	if runtime.GOOS != "darwin" {
 		return
 	}
-	if err := cmd.Start(); err == nil {
-		go func() { _ = cmd.Wait() }()
+	p, err := os.StartProcess("/usr/bin/open", []string{"open", url}, &os.ProcAttr{})
+	if err != nil {
+		return
 	}
+	go func() { _, _ = p.Wait() }()
 }
