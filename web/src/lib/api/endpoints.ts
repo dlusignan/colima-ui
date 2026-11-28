@@ -5,6 +5,8 @@ import type {
   CachePruneRequest,
   ConfigUpdate,
   ContainerActionResult,
+  ContainerPruneResult,
+  ContainerRemoveResult,
   ContainerDetail,
   CreateProfileRequest,
   CreateNetworkRequest,
@@ -46,6 +48,9 @@ const enc = encodeURIComponent
 
 /** The fixed text `POST .../volumes/prune` requires in `confirm` (docs/api.md 3.21). */
 export const PRUNE_VOLUMES_CONFIRMATION = 'delete-unused-volumes'
+
+/** The fixed text `POST .../containers/prune` requires in `confirm` (docs/api.md 3.40). */
+export const PRUNE_CONTAINERS_CONFIRMATION = 'delete-stopped-containers'
 
 /** The fixed text `POST .../networks/prune` requires in `confirm` (docs/api.md 3.25). */
 export const PRUNE_NETWORKS_CONFIRMATION = 'delete-unused-networks'
@@ -141,6 +146,14 @@ export const api = {
   /** `id` is the full 64 character `fullId`, never the short id (docs/api.md 3.36). No body. */
   containerAction: (name: string, id: string, action: 'start' | 'stop' | 'restart' | 'pause' | 'unpause') =>
     request<ContainerActionResult>('POST', `/api/profiles/${enc(name)}/containers/${enc(id)}/${action}`),
+  /** Removes one stopped container; `id` is the full 64 character id, no body (docs/api.md 3.39). Never forced, volumes kept. */
+  removeContainer: (name: string, id: string) =>
+    request<ContainerRemoveResult>('POST', `/api/profiles/${enc(name)}/containers/${enc(id)}/remove`),
+  /** Removes EVERY stopped container of the VM; the confirm text is fixed here, never typed (docs/api.md 3.40). */
+  pruneContainers: (name: string) =>
+    request<ContainerPruneResult>('POST', `/api/profiles/${enc(name)}/containers/prune`, {
+      body: { confirm: PRUNE_CONTAINERS_CONFIRMATION },
+    }),
   getContainer: (name: string, id: string, signal?: AbortSignal) =>
     request<ContainerDetail>('GET', `/api/profiles/${enc(name)}/containers/${enc(id)}`, { signal }),
   getContainerLogs: (name: string, id: string, tail?: number, signal?: AbortSignal) =>

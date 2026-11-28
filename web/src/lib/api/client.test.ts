@@ -115,6 +115,23 @@ describe('request', () => {
     expect(init.body).toBe('{"confirm":"delete-unused-volumes"}')
   })
 
+  it('builds the container remove and prune requests', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { removed: true }))
+    await api.removeContainer('dev', 'a'.repeat(64))
+    let [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`/api/profiles/dev/containers/${'a'.repeat(64)}/remove`)
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { removed: [], removedCount: 0, truncated: false, reclaimedBytes: 0, resultComplete: true }),
+    )
+    await api.pruneContainers('dev')
+    ;[url, init] = fetchMock.mock.calls[1]
+    expect(url).toBe('/api/profiles/dev/containers/prune')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"confirm":"delete-stopped-containers"}')
+  })
+
   it('builds the network write requests and treats a 204 as success', async () => {
     fetchMock.mockResolvedValue(jsonResponse(201, { id: 'a', name: 'backend' }))
     await api.createNetwork('dev', { name: 'backend', internal: true, subnet: '172.28.0.0/16' })

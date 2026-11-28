@@ -10,6 +10,7 @@ const ACTIONS: Record<ContainerActionName, { label: string }> = {
   restart: { label: 'Restart' },
   pause: { label: 'Pause' },
   unpause: { label: 'Unpause' },
+  remove: { label: 'Remove' },
 }
 
 const DESCRIBE: Record<ContainerActionName, (name: string) => string> = {
@@ -18,6 +19,8 @@ const DESCRIBE: Record<ContainerActionName, (name: string) => string> = {
   restart: (n) => `The container ${n} goes down briefly while it restarts.`,
   pause: (n) => `Freeze every process in the container ${n}. It keeps its memory until you unpause it.`,
   unpause: (n) => `Resume the processes of the container ${n}.`,
+  remove: (n) =>
+    `The container ${n} and its writable layer are deleted and cannot be recovered. Anonymous volumes it used stay behind. A running container is never removed.`,
 }
 
 /**
@@ -53,6 +56,7 @@ export function ContainerActions({
         description: DESCRIBE[action](name),
         confirmLabel: label,
         cancelLabel: 'Cancel',
+        destructive: action === 'remove',
       },
     }
   })
