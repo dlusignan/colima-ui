@@ -101,6 +101,19 @@
         const { svg } = await mermaid.render('c4diagram' + i, source);
         el.innerHTML = svg;
         el.dataset.rendered = 'true';
+        // Mermaid draws the element kind (<<person>>, <<external_system>>) small and italic with no setting for it:
+        // enlarge it, space the letters and show underscores as spaces so it can be read.
+        el.querySelectorAll('svg text').forEach((t) => {
+          if (!/^<<.+>>$/.test(t.textContent.trim())) return;
+          if (t.children.length === 0) t.textContent = t.textContent.replace(/_/g, ' ');
+          // Mermaid pins the label to a fixed width (textLength), which squeezes larger text: drop the pin.
+          t.removeAttribute('textLength');
+          t.removeAttribute('lengthAdjust');
+          t.style.fontSize = '15px';
+          t.style.fontStyle = 'normal';
+          t.style.fontWeight = '600';
+          t.style.letterSpacing = '0.12em';
+        });
       } catch (err) {
         el.dataset.rendered = 'error';
         el.textContent = 'Diagram could not be drawn: ' + (err && err.message ? err.message : err) + '\n\n' + source;
