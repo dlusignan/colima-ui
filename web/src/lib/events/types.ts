@@ -2,12 +2,34 @@ import type { JobFinishedEvent, JobOutputEvent, MetricEvent } from '@/lib/api/ty
 
 export type { JobFinishedEvent, JobOutputEvent, MetricEvent }
 
+export type DockerEventType = 'container' | 'image' | 'volume' | 'network'
+
+/** `docker.event` (docs/api.md 5.3): a hint to refetch, never state. */
+export interface DockerEvent {
+  profile: string
+  type: DockerEventType
+  action: string
+  /** Container events only. */
+  id?: string
+  /** Container events only; plain text, may be missing. */
+  name?: string
+  /** A container `die` only. */
+  exitCode?: number
+}
+
+/** `docker.events_dropped`: some events of the profile may be missing, refetch every Docker list. */
+export interface DockerEventsDroppedEvent {
+  profile: string
+}
+
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
 export interface EventMap {
   'job.output': JobOutputEvent
   'job.finished': JobFinishedEvent
   metric: MetricEvent
+  'docker.event': DockerEvent
+  'docker.events_dropped': DockerEventsDroppedEvent
 }
 
 /** Client side filter. The one connection always carries every profile. */
