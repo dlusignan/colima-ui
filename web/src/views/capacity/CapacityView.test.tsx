@@ -55,6 +55,9 @@ const container = (over: Partial<Container> = {}): Container => ({
   ports: [],
   composeProject: '',
   composeService: '',
+  restartCount: null,
+  oomKilled: null,
+  exitCode: null,
   ...over,
 })
 

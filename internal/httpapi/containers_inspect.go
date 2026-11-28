@@ -27,11 +27,15 @@ type containerDetailJSON struct {
 }
 
 type containerStateJSON struct {
-	Status     string  `json:"status"`
-	ExitCode   int     `json:"exitCode"`
-	StartedAt  *string `json:"startedAt"`
-	FinishedAt *string `json:"finishedAt"`
-	Health     *string `json:"health"`
+	Status   string `json:"status"`
+	ExitCode int    `json:"exitCode"`
+	// RestartCount is never negative; OOMKilled is true when the last run was
+	// killed for running out of memory.
+	RestartCount int     `json:"restartCount"`
+	OOMKilled    bool    `json:"oomKilled"`
+	StartedAt    *string `json:"startedAt"`
+	FinishedAt   *string `json:"finishedAt"`
+	Health       *string `json:"health"`
 }
 
 type restartPolicyJSON struct {
@@ -78,7 +82,7 @@ func containerDetailFrom(d dockerc.ContainerDetail) containerDetailJSON {
 	out := containerDetailJSON{
 		ID: d.ID, FullID: d.FullID, Name: d.Name, Image: d.Image, CreatedAt: rfc3339OrNil(d.Created), Platform: d.Platform,
 		State: containerStateJSON{
-			Status: d.Status, ExitCode: d.ExitCode, StartedAt: rfc3339OrNil(d.StartedAt), FinishedAt: rfc3339OrNil(d.FinishedAt),
+			Status: d.Status, ExitCode: d.ExitCode, RestartCount: d.RestartCount, OOMKilled: d.OOMKilled, StartedAt: rfc3339OrNil(d.StartedAt), FinishedAt: rfc3339OrNil(d.FinishedAt),
 		},
 		RestartPolicy: restartPolicyJSON{Name: d.RestartName, MaxRetries: d.RestartRetry},
 		Ports:         portsJSON(d.Ports),

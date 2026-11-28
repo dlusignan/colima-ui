@@ -94,6 +94,7 @@ export type Kind =
   | 'boolean'
   | 'string|null'
   | 'number|null'
+  | 'boolean|null'
   | 'string[]'
   | 'number[]'
   | 'record'
@@ -241,6 +242,9 @@ export const containerShape = {
   ports: { arrayOf: containerPortShape },
   composeProject: 'string',
   composeService: 'string',
+  restartCount: 'number|null',
+  oomKilled: 'boolean|null',
+  exitCode: 'number|null',
 } as const satisfies Record<keyof Container, Kind>
 
 export const containerListShape = {
@@ -354,6 +358,8 @@ export const buildCachePruneResultShape = {
 export const containerStateDetailShape = {
   status: 'string',
   exitCode: 'number',
+  restartCount: 'number',
+  oomKilled: 'boolean',
   startedAt: 'string|null',
   finishedAt: 'string|null',
   health: 'string|null',

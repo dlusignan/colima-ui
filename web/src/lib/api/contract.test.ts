@@ -66,6 +66,9 @@ function checkKind(kind: Kind, value: unknown, where: string): void {
     case 'number|null':
       expect(value === null || typeof value === 'number', where).toBe(true)
       return
+    case 'boolean|null':
+      expect(value === null || typeof value === 'boolean', where).toBe(true)
+      return
     case 'number[]':
       expect(Array.isArray(value), where).toBe(true)
       for (const v of value as unknown[]) expect(typeof v, where).toBe('number')

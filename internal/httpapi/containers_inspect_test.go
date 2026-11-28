@@ -19,7 +19,7 @@ func ciDetail() dockerc.ContainerDetail {
 	return dockerc.ContainerDetail{
 		ID: caID12, FullID: caID64, Name: "synthetic-web", Image: "synthetic/web:1.2",
 		Created: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Platform: "linux",
-		Status: "running", ExitCode: 0, StartedAt: time.Date(2026, 1, 2, 3, 4, 6, 0, time.UTC), Health: "healthy",
+		Status: "running", ExitCode: 0, RestartCount: 4, OOMKilled: true, StartedAt: time.Date(2026, 1, 2, 3, 4, 6, 0, time.UTC), Health: "healthy",
 		RestartName: "on-failure", RestartRetry: 3,
 		Ports:       []dockerc.Port{{ContainerPort: 80, Protocol: "tcp"}, {ContainerPort: 443, Protocol: "tcp", HostIP: "0.0.0.0", HostPort: 8443}},
 		Mounts:      []dockerc.ContainerMount{{Type: "volume", Source: "synthetic-vol", Destination: "/data", ReadWrite: true}},
@@ -51,7 +51,7 @@ func TestContainerInspectAnswer(t *testing.T) {
 	if got := keys(m); !reflect.DeepEqual(got, want) {
 		t.Fatalf("keys = %v", got)
 	}
-	if got := keys(m["state"].(map[string]any)); !reflect.DeepEqual(got, []string{"exitCode", "finishedAt", "health", "startedAt", "status"}) {
+	if got := keys(m["state"].(map[string]any)); !reflect.DeepEqual(got, []string{"exitCode", "finishedAt", "health", "oomKilled", "restartCount", "startedAt", "status"}) {
 		t.Fatalf("state keys = %v", got)
 	}
 	var d containerDetailJSON
@@ -59,7 +59,7 @@ func TestContainerInspectAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.ID != caID12 || d.FullID != caID64 || d.Name != "synthetic-web" || *d.CreatedAt != "2026-01-02T03:04:05Z" ||
-		d.State.Status != "running" || *d.State.Health != "healthy" || *d.State.StartedAt != "2026-01-02T03:04:06Z" || d.State.FinishedAt != nil ||
+		d.State.Status != "running" || d.State.RestartCount != 4 || !d.State.OOMKilled || *d.State.Health != "healthy" || *d.State.StartedAt != "2026-01-02T03:04:06Z" || d.State.FinishedAt != nil ||
 		d.RestartPolicy.Name != "on-failure" || d.RestartPolicy.MaxRetries != 3 ||
 		len(d.Ports) != 2 || d.Ports[0].HostPort != nil || *d.Ports[1].HostPort != 8443 ||
 		len(d.Mounts) != 1 || d.Mounts[0].Source != "synthetic-vol" || !d.Mounts[0].ReadWrite ||

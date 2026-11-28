@@ -439,7 +439,7 @@ func TestContainersComposeKeys(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"composeProject", "composeService", "cpuPercent", "createdAt", "fullId", "id", "image", "memoryBytes", "name", "ports", "state", "status"}
+	wantKeys := []string{"composeProject", "composeService", "cpuPercent", "createdAt", "exitCode", "fullId", "id", "image", "memoryBytes", "name", "oomKilled", "ports", "restartCount", "state", "status"}
 	for _, c := range body.Containers {
 		var keys []string
 		for k := range c {

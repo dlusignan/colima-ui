@@ -466,7 +466,10 @@ Response `200`:
         { "containerPort": 443, "protocol": "tcp", "hostIp": "::", "hostPort": 8443 }
       ],
       "composeProject": "shop",
-      "composeService": "web"
+      "composeService": "web",
+      "restartCount": 0,
+      "oomKilled": false,
+      "exitCode": 0
     }
   ]
 }
@@ -479,6 +482,10 @@ Response `200`:
 - `createdAt` is the creation time as RFC 3339 in UTC.
 - `ports` is an array, `[]` when the container has none. `hostIp` and `hostPort` are `null` for a port that is exposed but not published. The array is sorted by `containerPort`, then `protocol`, then `hostPort` (unpublished first), then `hostIp`. Docker lists a published port once per bound address, so one port can appear twice (`0.0.0.0` and `::`); both entries are kept.
 - `composeProject` and `composeService` come from the container's Compose labels (`com.docker.compose.project` and `com.docker.compose.service`). They are the only label values the route ever returns. Each is plain text (no control or format characters) of at most 64 characters, and `composeProject` must match `^[a-z0-9][a-z0-9_-]*$`. A value that does not qualify is an empty string, and an invalid project empties both fields. A container without the labels has `""` for both, never `null`.
+- `restartCount` (integer, never negative), `oomKilled` (boolean) and `exitCode` (integer) describe how the container ran and ended: Docker's restart count, whether the last run was killed for running out of memory, and the last exit code. Docker's list does not return them, so the server reads one inspect (3.38) per listed container whose state is not `created`. The three fields are all `null` together for a `created` container, for a container past the cap, and for one whose inspect failed or timed out. The list itself never fails because of this.
+  1. At most 100 containers are read per request (the first 100 in Docker's list order that are not `created`; the rest get `null`), at most 8 inspect calls run at once, and one shared budget of 3 seconds covers the whole step. A container still unread when the budget ends gets `null`.
+  2. The result is cached per profile for 10 seconds, keyed by the full container id and its `state` string, so the polling UI does not repeat the calls. A container whose state changed is read again. A failed read is not cached.
+  3. Only the decoded integers and the boolean are used. No other inspect field is read and Docker's error text is never returned.
 - `cpuPercent` and `memoryBytes` are current usage read live from the Docker Client when the request is handled. For a container that is not running both are `0`.
 - A running VM with no containers returns `{"containers":[]}`. So does a running profile whose runtime is not Docker.
 
@@ -1507,7 +1514,7 @@ Response `200`:
   "image": "nginx:1.27",
   "createdAt": "2026-01-02T03:04:05Z",
   "platform": "linux",
-  "state": { "status": "running", "exitCode": 0, "startedAt": "2026-01-02T03:04:06Z", "finishedAt": null, "health": "healthy" },
+  "state": { "status": "running", "exitCode": 0, "restartCount": 0, "oomKilled": false, "startedAt": "2026-01-02T03:04:06Z", "finishedAt": null, "health": "healthy" },
   "restartPolicy": { "name": "on-failure", "maxRetries": 3 },
   "ports": [
     { "containerPort": 80, "protocol": "tcp", "hostIp": null, "hostPort": null },
@@ -1524,7 +1531,7 @@ Response `200`:
 ```
 
 1. `name` is the container name without the leading slash, or the 12 character id when Docker's name is not a plain name. `image` is the reference the container was created from, `""` when it is not a valid reference.
-2. `state.status` is Docker's state word (`running`, `paused`, `exited`, ...); `startedAt` and `finishedAt` are `null` when Docker has no time (never started, still running). `health` is `null` when the container has no health check.
+2. `state.restartCount` is Docker's restart count (never negative; an absent or negative value is `0`) and `state.oomKilled` is true when the last run was killed for running out of memory. `state.status` is Docker's state word (`running`, `paused`, `exited`, ...); `startedAt` and `finishedAt` are `null` when Docker has no time (never started, still running). `health` is `null` when the container has no health check.
 3. `ports` has the shape and order of 3.10. `ports` are capped at 200. `mounts` are sorted by destination and capped at 100; `source` is the host path of a bind mount, the volume name of a volume mount (never the engine's own path) and `""` otherwise. `networks` are sorted by name and capped at 50; `ipAddress` is `null` when there is none.
 4. `memoryLimitBytes` and `cpuLimit` (CPUs, from Docker's `NanoCpus`, else `CpuQuota` divided by `CpuPeriod` when both are positive) are `null` when no limit is set. Other CPU limits (shares, cpuset) are not shown. `platform` is `""` when unknown.
 
