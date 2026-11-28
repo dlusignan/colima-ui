@@ -414,3 +414,8 @@ func TestContainersCarryTheFullID(t *testing.T) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 }
+
+func (f *fakeDockerClient) RemoveContainer(context.Context, string) error { return nil }
+func (f *fakeDockerClient) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
+	return dockerc.ContainerPruneResult{}, nil
+}

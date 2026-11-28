@@ -35,6 +35,8 @@ type containerActionJSON struct {
 //	POST /api/profiles/{name}/containers/{id}/restart
 //	POST /api/profiles/{name}/containers/{id}/pause
 //	POST /api/profiles/{name}/containers/{id}/unpause
+//	POST /api/profiles/{name}/containers/{id}/remove
+//	POST /api/profiles/{name}/containers/prune
 //	GET  /api/profiles/{name}/containers/{id}
 //
 // The GET is a read (inspect): no busy check and no action log row.
@@ -51,6 +53,8 @@ func WithContainerActions(gate ProfileGate, docker dockerc.Provider, busy Config
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/restart", r.restart)
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/pause", r.pause)
 		rt.Handle("POST /api/profiles/{name}/containers/{id}/unpause", r.unpause)
+		rt.Handle("POST /api/profiles/{name}/containers/{id}/remove", r.remove)
+		rt.Handle("POST /api/profiles/{name}/containers/prune", r.prune)
 		rt.Handle("GET /api/profiles/{name}/containers/{id}", r.inspect)
 	}
 }

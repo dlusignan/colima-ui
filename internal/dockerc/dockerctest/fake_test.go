@@ -277,3 +277,35 @@ func TestFakeContainerActionsValidateLikeTheRealClient(t *testing.T) {
 		t.Errorf("injected failure: %v %v", c, err)
 	}
 }
+
+func TestFakeContainerRemoveAndPrune(t *testing.T) {
+	f := &Fake{}
+	ctx := context.Background()
+	id := strings.Repeat("ab", 32)
+	if err := f.RemoveContainer(ctx, id); err != nil {
+		t.Errorf("remove: %v", err)
+	}
+	for _, bad := range []string{"", "web", "0123456789ab", id[:63], strings.ToUpper(id), id[:63] + "/", "../x"} {
+		if err := f.RemoveContainer(ctx, bad); !errors.Is(err, dockerc.ErrBadName) {
+			t.Errorf("remove %q: %v", bad, err)
+		}
+	}
+	if n := len(f.CallsTo("RemoveContainer")); n != 8 {
+		t.Errorf("recorded %d remove calls", n)
+	}
+	f.ContainerPrune = dockerc.ContainerPruneResult{Removed: []string{"x"}, Complete: true}
+	if r, err := f.PruneContainers(ctx); err != nil || len(r.Removed) != 1 {
+		t.Errorf("prune: %+v %v", r, err)
+	}
+	f.FailWith("PruneContainers", dockerc.ErrConflict)
+	if r, err := f.PruneContainers(ctx); !errors.Is(err, dockerc.ErrConflict) || r.Removed != nil {
+		t.Errorf("injected failure: %+v %v", r, err)
+	}
+	f.FailWith("RemoveContainer", dockerc.ErrConflict)
+	if err := f.RemoveContainer(ctx, id); !errors.Is(err, dockerc.ErrConflict) {
+		t.Errorf("injected failure: %v", err)
+	}
+	if n := len(f.CallsTo("PruneContainers")); n != 2 {
+		t.Errorf("recorded %d prune calls", n)
+	}
+}

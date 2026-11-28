@@ -594,3 +594,8 @@ func (f *fakeClient) UnpauseContainer(context.Context, string) (bool, error) { r
 func (f *fakeClient) InspectContainer(context.Context, string) (ContainerDetail, error) {
 	return ContainerDetail{}, nil
 }
+
+func (f *fakeClient) RemoveContainer(context.Context, string) error { return nil }
+func (f *fakeClient) PruneContainers(context.Context) (ContainerPruneResult, error) {
+	return ContainerPruneResult{}, nil
+}

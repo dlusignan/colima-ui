@@ -17,8 +17,9 @@ import (
 // slow calls pass their own.
 const writeTimeout = 30 * time.Second
 
-// errUnusableAnswer marks a success status whose body was too large or not the
-// expected JSON. It is always wrapped with ErrDockerUnavailable. A caller whose
+// errUnusableAnswer marks a success status whose body was too large, not the
+// expected JSON, or cut off while it was read (a dropped connection or the
+// deadline). It is always wrapped with the transport or daemon error as well. A caller whose
 // write is irreversible and has already happened (prune) uses it to tell "Docker
 // did it but the answer is unreadable" from "could not reach Docker".
 var errUnusableAnswer = errors.New("dockerc: unusable answer")
@@ -130,7 +131,9 @@ func (c *httpClient) send(ctx context.Context, method string, timeout time.Durat
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody+1))
 	if err != nil {
-		return 0, c.transportErr(ctx, callCtx)
+		// Docker already answered with a success status, so it acted; the
+		// connection broke (or the deadline hit) while its answer was read.
+		return 0, fmt.Errorf("%w: %w", c.transportErr(ctx, callCtx), errUnusableAnswer)
 	}
 	if int64(len(raw)) > c.maxBody {
 		return 0, fmt.Errorf("%w: response too large: %w", ErrDockerUnavailable, errUnusableAnswer)

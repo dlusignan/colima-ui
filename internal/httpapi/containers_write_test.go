@@ -271,8 +271,8 @@ func TestContainerActionMethodsAndAuth(t *testing.T) {
 	for _, m := range []string{"GET", "PUT", "DELETE", "PATCH"} {
 		wantErr(t, e.do(t, m, caBase+caID64+"/start", ""), 405, "method_not_allowed")
 	}
-	// No kill, remove or other verb exists.
-	for _, verb := range []string{"kill", "remove", "rm", "exec", "stop/", "start/extra"} {
+	// No kill or other verb exists (remove has its own tests).
+	for _, verb := range []string{"kill", "rm", "exec", "stop/", "start/extra"} {
 		rec := e.do(t, "POST", caBase+caID64+"/"+verb, "")
 		if rec.Code != 404 {
 			t.Errorf("%s: %d", verb, rec.Code)

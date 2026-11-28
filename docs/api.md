@@ -125,11 +125,11 @@ Error codes in use:
 
 Reserved for later: `unsupported_version` (`502` or `409`, decided in the Colima versions issue #1). It is additive and no route changes if it arrives.
 
-For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36 and 3.38) use `id` (the path parameter). Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
+For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36, 3.38 and 3.39) use `id` (the path parameter) and the container prune (3.40) uses `confirm`. Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
 
 ## 3. Routes
 
-There are 48 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 50 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -173,6 +173,8 @@ There are 48 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/containers/{id}/pause` | Freeze a running container (3.36) |
 | `POST` | `/api/profiles/{name}/containers/{id}/unpause` | Thaw a paused container (3.36) |
 | `GET` | `/api/profiles/{name}/containers/{id}` | Details of one container: state, limits, ports, mounts, networks; never environment, command or labels (3.38) |
+| `POST` | `/api/profiles/{name}/containers/{id}/remove` | Remove one stopped container, never forced, volumes kept (3.39) |
+| `POST` | `/api/profiles/{name}/containers/prune` | Remove every stopped container; needs a confirmation text (3.40) |
 | `GET` | `/api/profiles/{name}/actions` | Recent action log entries |
 | `GET` | `/api/profiles/{name}/ssh-config` | SSH settings of a profile's VM (3.31) |
 | `GET` | `/api/profiles/{name}/kubernetes` | Whether Kubernetes is enabled in a running profile's configuration (3.33) |
@@ -1517,9 +1519,68 @@ Response `200`:
 
 Errors, on top of the shared ones of 1.3: `404` `not_found` (Docker does not know the id; `details.name` is the validated id), `409` `invalid_state` (the VM is not running, or the profile does not use Docker), `422` `invalid_request` (the id is not a container id), `502` `docker_unavailable` (the socket is missing or not answering, Docker answered with an error or an unreadable or oversized body, or it answered for another id). Docker's error text is never returned.
 
+### 3.39 `POST /api/profiles/{name}/containers/{id}/remove`
+
+Token: yes. Removes one stopped container. **This deletes the container and cannot be undone.** It follows the Docker write rules in 1.3 and the id and body rules of 3.36: no body (an empty body is the only accepted one, `{}` is `400 bad_request`), `{id}` is the full 64 lowercase hex id (else `422 invalid_request` with `details.fields.id` before Docker is contacted). The route has a 60 second budget.
+
+1. **Never forced, volumes kept.** The backend sends `DELETE /containers/{id}` on the pinned API v1.41 with the query `force=0&v=0&link=0` written out explicitly: the container is never killed or removed while running, its anonymous volumes are not removed, and no link is removed. The request has no way to change that: it carries no body and its query string is ignored.
+2. **State check first.** Before the `DELETE` the backend reads the container's state (the inspect read of 3.38). Only `created`, `exited` and `dead` pass. A `running`, `paused`, `restarting` or `removing` container, and any state the backend cannot read, is `409 conflict` and no `DELETE` is sent. The container can still change between that read and the `DELETE`, so Docker's own `409` (and `403`) is also `409 conflict`. A container that vanished in between is `404`.
+
+Response `200`:
+
+```json
+{ "removed": true }
+```
+
+Errors, on top of the shared ones of 1.3:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `not_found` | Docker does not know the id (`details.name` is the validated id) |
+| `409` | `conflict` | The container is not stopped (running, paused, restarting, removing), or Docker refused the removal. The message is fixed text, `Docker refused to change this container in its current state.`; Docker's own text is dropped |
+| `409` | `invalid_state` | The VM is not running (`details.status`), or the profile does not use Docker (`details.runtime`) |
+| `409` | `profile_busy` | A start, stop or restart job is running on the profile (advisory, see 1.3) |
+| `422` | `invalid_request` | The id is not a container id (`details.fields.id`) |
+| `502` | `docker_unavailable` | The socket is missing or not answering, Docker answered with an error, or it did not answer in time |
+
+Docker's error text is never returned. One action log row `docker.container.remove` is written per request that reaches Docker, with as `detail` the first 12 characters of the id followed by `removed=true`, `removed=false` or `removed=unknown`. A `failed` row says `removed=false` when the container was refused or not there (`404`, `409`, or the VM not running) and `removed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out), because the container may be gone. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
+
+### 3.40 `POST /api/profiles/{name}/containers/prune`
+
+Token: yes. Removes every stopped container. **This deletes containers and cannot be undone, and it removes every stopped container at the moment it runs**, not only the ones the client last listed: a container that stopped after the list was loaded is removed too. Because of that the request must carry a fixed confirmation text. It runs Docker's container prune (`POST /containers/prune`) with no filters; Docker's prune never removes volumes. It has a 2 minute budget and follows the Docker write rules in 1.3.
+
+Request:
+
+```json
+{
+  "confirm": "delete-stopped-containers"
+}
+```
+
+- `confirm` must be exactly `delete-stopped-containers` (case-sensitive, no surrounding space). An empty body, `{}`, a missing or `null` key and any other string answer `422 invalid_request` with `details.fields` holding `confirm`; Docker is not reached and no log row is written. Any other key (including a filter), a repeated key (also when written with escapes), a value of another type, trailing data and a non-object body are `400 bad_request`. The body is at most 1 KiB. Query parameters are ignored.
+
+Response `200`:
+
+```json
+{
+  "removed": ["0123456789ab", "ba9876543210"],
+  "removedCount": 2,
+  "truncated": false,
+  "reclaimedBytes": 4096,
+  "resultComplete": true
+}
+```
+
+- `removed` lists the containers Docker deleted as 12 character short ids (Docker reports ids, not names; sorted, `[]` when there was nothing to remove), at most 1000. Entries that are not full container ids are never listed or echoed.
+- `removedCount` is the number of containers Docker says it deleted. `truncated` is `true` when `removed` lists fewer ids than `removedCount` (more than 1000 containers, or entries that were left out).
+- `reclaimedBytes` is the space Docker says it freed, at least `0`.
+- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline, or `SpaceReclaimed` does not fit a 64-bit integer. The containers are already gone, so the route still answers `200` and writes a `success` row; it reports what it does not know as `null` (`removedCount`, `reclaimedBytes`) and `removed` may be empty or short. A client must show this as "the prune ran, the figures are unknown", never as a failure.
+
+Errors: the shared ones of 1.3, plus the `422` and `400` above. One action log row `docker.container.prune` is written per request that reaches Docker, with the detail `removed=N` (Docker's count), `removed=unknown` when the count is unknown (also after a failure that may have happened, such as a timeout), and `removed=0` when Docker refused. Docker's error text is never returned.
+
 ## 4. Routes that do not exist
 
-By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause and unpause (3.36), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
+By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause, unpause (3.36), remove and prune of stopped containers (3.39, 3.40) (no kill, rename, exec or forced removal), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
 
 ## 5. Event stream
 
