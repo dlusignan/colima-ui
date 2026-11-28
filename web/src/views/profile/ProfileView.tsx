@@ -34,6 +34,7 @@ const PROGRESS: Record<JobAction, string> = {
   create: 'creating',
   'image-pull': 'pulling',
   'cache-prune': 'clearing the cache',
+  'docker-cleanup': 'cleaning up Docker',
 }
 
 function listErrorText(error: unknown): string {

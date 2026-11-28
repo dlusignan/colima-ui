@@ -19,6 +19,7 @@ const PROGRESS: Record<JobAction, string> = {
   create: 'creating',
   'image-pull': 'pulling',
   'cache-prune': 'clearing the cache',
+  'docker-cleanup': 'cleaning up Docker',
 }
 
 const WARNING_LABEL: Record<string, string> = {
