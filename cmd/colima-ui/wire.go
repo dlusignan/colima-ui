@@ -312,10 +312,6 @@ func (a *app) handler() http.Handler {
 	// manager: it takes no profile slot and writes its own action log row)
 	opts = append(opts, httpapi.WithDockerCleanup(a.gate, a.containers, a.mgr, a.store, a.mgr))
 
-	// #196 Docker clean-up preview and job (a read, and a task job on the
-	// manager: it takes no profile slot and writes its own action log row)
-	opts = append(opts, httpapi.WithDockerCleanup(a.gate, a.containers, a.mgr, a.store, a.mgr))
-
 	// #81 engine
 	opts = append(opts, httpapi.WithEngine(a.gate, a.containers))
 
