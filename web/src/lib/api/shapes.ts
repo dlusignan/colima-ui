@@ -9,6 +9,9 @@ import type {
   ApiErrorBody,
   Container,
   ContainerActionResult,
+  ContainerPruneRequest,
+  ContainerPruneResult,
+  ContainerRemoveResult,
   ContainerDetail,
   ContainerMount,
   ContainerNetworkDetail,
@@ -271,6 +274,22 @@ export const cachePruneAcceptedShape = {
 export const containerActionResultShape = {
   changed: 'boolean',
 } as const satisfies Record<keyof ContainerActionResult, Kind>
+
+export const containerRemoveResultShape = {
+  removed: 'boolean',
+} as const satisfies Record<keyof ContainerRemoveResult, Kind>
+
+export const containerPruneRequestShape = {
+  confirm: 'string',
+} as const satisfies Record<keyof ContainerPruneRequest, Kind>
+
+export const containerPruneResultShape = {
+  removed: 'string[]',
+  removedCount: 'number|null',
+  truncated: 'boolean',
+  reclaimedBytes: 'number|null',
+  resultComplete: 'boolean',
+} as const satisfies Record<keyof ContainerPruneResult, Kind>
 
 export const containerStateDetailShape = {
   status: 'string',

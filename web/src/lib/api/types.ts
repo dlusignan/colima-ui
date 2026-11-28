@@ -272,6 +272,29 @@ export interface ContainerActionResult {
   changed: boolean
 }
 
+/** Answer of `POST /api/profiles/{name}/containers/{id}/remove`. */
+export interface ContainerRemoveResult {
+  removed: boolean
+}
+
+/** Body of `POST /api/profiles/{name}/containers/prune`. */
+export interface ContainerPruneRequest {
+  confirm: string
+}
+
+/**
+ * Answer of the container prune. `removed` holds short container ids; the
+ * count and bytes are null when Docker ran the prune but its answer could not
+ * be read (`resultComplete` false).
+ */
+export interface ContainerPruneResult {
+  removed: string[]
+  removedCount: number | null
+  truncated: boolean
+  reclaimedBytes: number | null
+  resultComplete: boolean
+}
+
 export interface ContainerStateDetail {
   status: string
   exitCode: number
