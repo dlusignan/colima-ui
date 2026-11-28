@@ -127,6 +127,8 @@ make check   # the local gate: gofmt, go vet, go test -race, web lint, test and 
 
 `make check` is also what the pre-push hook runs. There is no hosted CI.
 
+`make c4` opens `C4_Architecture.md` in your browser as a rendered page with the three diagrams, a contents list and an Export PDF button (it opens the print dialog; choose Save as PDF). It starts a small server from `cmd/c4viewer` on `127.0.0.1:8899` (a free port if that one is busy), re-reads the file on every reload, and accepts the flags `-file`, `-port` and `-open`. The page needs internet access: it loads `marked` and `mermaid` from the jsdelivr CDN, pinned to exact versions with Subresource Integrity hashes.
+
 ## More
 
 1. [`C4_Architecture.md`](C4_Architecture.md) is the design source of truth: context, containers, components, data model and decisions.

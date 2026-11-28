@@ -12,6 +12,7 @@ Colima UI is a local web interface on top of Colima (VM profiles: start/stop/res
 make setup                                       # once per clone: npm ci in web/, then make hooks
 make check                                       # the local gate (see below); run before every push
 make hooks                                       # git config core.hooksPath .githooks (pre-push runs make check)
+make c4                                          # browser viewer for C4_Architecture.md with Export PDF (go run ./cmd/c4viewer; flags -file -port -open)
 go build ./cmd/... ./internal/...                # build everything
 make build                                       # npm ci + frontend build, then bin/colima-ui with the UI embedded
 go vet ./cmd/... ./internal/...                  # static checks

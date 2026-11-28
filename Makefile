@@ -5,7 +5,7 @@ GO_PKGS := ./cmd/... ./internal/...
 
 BIN := bin/colima-ui
 
-.PHONY: check setup hooks check-web-deps build
+.PHONY: check setup hooks check-web-deps build c4
 
 # Runs every step in order and stops at the first failure.
 check: check-web-deps
@@ -30,6 +30,10 @@ check: check-web-deps
 check-web-deps:
 	@if [ ! -d web/node_modules ]; then \
 		echo "web/node_modules is missing. Run 'make setup' first." >&2; exit 1; fi
+
+# Opens C4_Architecture.md as a rendered page with an Export PDF button.
+c4:
+	go run ./cmd/c4viewer
 
 # Safe to run twice.
 setup:
