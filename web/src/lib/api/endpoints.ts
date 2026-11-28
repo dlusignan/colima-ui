@@ -3,7 +3,11 @@ import type {
   ActionList,
   CachePruneAccepted,
   CachePruneRequest,
+  BuildCachePruneResult,
   ConfigUpdate,
+  DockerCleanupAccepted,
+  DockerCleanupPreview,
+  DockerUsage,
   ContainerActionResult,
   ContainerPruneResult,
   ContainerRemoveResult,
@@ -56,6 +60,12 @@ export const PRUNE_CONTAINERS_CONFIRMATION = 'delete-stopped-containers'
 
 /** The fixed text `POST .../compose/{project}/remove` requires in `confirm` (docs/api.md 3.43). */
 export const REMOVE_PROJECT_CONFIRMATION = 'remove-project'
+
+/** The fixed text `POST .../docker/build-cache/prune` requires in `confirm` (docs/api.md 3.42). */
+export const PRUNE_BUILD_CACHE_CONFIRMATION = 'delete-build-cache'
+
+/** The fixed text `POST .../docker/cleanup` requires in `confirm` (docs/api.md 3.45). */
+export const DOCKER_CLEANUP_CONFIRMATION = 'clean-up-docker'
 
 /** The fixed text `POST .../networks/prune` requires in `confirm` (docs/api.md 3.25). */
 export const PRUNE_NETWORKS_CONFIRMATION = 'delete-unused-networks'
@@ -218,6 +228,31 @@ export const api = {
   pruneImages: (name: string, all = false) =>
     request<ImagePruneResult>('POST', `/api/profiles/${enc(name)}/images/prune`, {
       body: { confirm: PRUNE_IMAGES_CONFIRMATION, all },
+    }),
+  /** A read that can be slow on a large engine: ask for it when the screen opens, never on a timer. */
+  getDockerUsage: (name: string, signal?: AbortSignal) =>
+    request<DockerUsage>('GET', `/api/profiles/${enc(name)}/docker/usage`, { signal }),
+  /**
+   * Irreversible; the cache only holds data a build can produce again. The
+   * server requires the confirmation text, sent here: call this only after the
+   * user has confirmed.
+   */
+  pruneBuildCache: (name: string) =>
+    request<BuildCachePruneResult>('POST', `/api/profiles/${enc(name)}/docker/build-cache/prune`, {
+      body: { confirm: PRUNE_BUILD_CACHE_CONFIRMATION },
+    }),
+  /** Counts of what one clean-up would remove right now. Read it once per opening of the dialog. */
+  getDockerCleanupPreview: (name: string, signal?: AbortSignal) =>
+    request<DockerCleanupPreview>('GET', `/api/profiles/${enc(name)}/docker/cleanup`, { signal }),
+  /**
+   * Starts the clean-up as a job (202): follow `jobId` like a pull. Never
+   * touches volumes or tagged images. 409 `conflict` with `details.jobId` when
+   * one already runs, 409 `profile_busy` while a start or stop runs. The
+   * confirmation text is sent here: call this only after the user confirmed.
+   */
+  startDockerCleanup: (name: string) =>
+    request<DockerCleanupAccepted>('POST', `/api/profiles/${enc(name)}/docker/cleanup`, {
+      body: { confirm: DOCKER_CLEANUP_CONFIRMATION },
     }),
   getVolumes: (name: string, signal?: AbortSignal) =>
     request<VolumeList>('GET', `/api/profiles/${enc(name)}/volumes`, { signal }),
