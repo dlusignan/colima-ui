@@ -258,8 +258,8 @@ func TestContainerPruneNeedsTheConfirmation(t *testing.T) {
 		"duplicate":         `{"confirm":"x","confirm":"delete-stopped-containers"}`,
 		"duplicate reverse": `{"confirm":"delete-stopped-containers","confirm":"x"}`,
 		"same twice":        `{"confirm":"delete-stopped-containers","confirm":"delete-stopped-containers"}`,
-		"escaped duplicate": `{"confirm":"x","confirm":"delete-stopped-containers"}`,
-		"escaped key only":  `{"Confirm":"delete-stopped-containers"}`,
+		"escaped duplicate": `{"confirm":"x","\u0063onfirm":"delete-stopped-containers"}`,
+		"escaped key only":  `{"\u0043onfirm":"delete-stopped-containers"}`,
 		"not an object":     `"delete-stopped-containers"`,
 		"array":             `[]`, "array of object": `[` + crConfirm + `]`, "null": `null`, "garbage": `x`,
 		"wrong type": `{"confirm":1}`, "bool": `{"confirm":true}`, "object": `{"confirm":{}}`, "list": `{"confirm":["delete-stopped-containers"]}`,
@@ -314,4 +314,21 @@ func TestContainerPruneIsPostOnly(t *testing.T) {
 		wantErr(t, e.do(t, m, crPrune, crConfirm), 405, "method_not_allowed")
 	}
 	noDockerCall(t, e)
+}
+
+// A failed state read sent no DELETE: the row says removed=false, and the
+// answer is still the one of the cause.
+func TestContainerRemoveStateReadFailureLogsRemovedFalse(t *testing.T) {
+	for _, cause := range []error{dockerc.ErrDockerUnavailable, context.DeadlineExceeded, dockerc.ErrObjectNotFound} {
+		e := newCAEnv()
+		e.fake.FailWith("RemoveContainer", &dockerc.StateCheckError{Err: cause})
+		rec := e.do(t, "POST", caBase+caID64+"/remove", "")
+		if rec.Code != 502 && rec.Code != 404 {
+			t.Fatalf("%v: %d", cause, rec.Code)
+		}
+		rows := e.audit.Rows()
+		if len(rows) != 1 || rows[0].Outcome != "failed" || *rows[0].Detail != caID12+" removed=false" {
+			t.Fatalf("%v: rows = %+v", cause, rows)
+		}
+	}
 }

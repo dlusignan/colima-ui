@@ -271,3 +271,34 @@ func TestPruneContainersErrorStatusesStayErrors(t *testing.T) {
 		}
 	}
 }
+
+// A failed state read means no DELETE was sent: the error says so, and still
+// matches the cause.
+func TestRemoveContainerStateReadFailureIsTyped(t *testing.T) {
+	for _, tc := range []struct {
+		inspect int
+		want    error
+	}{{404, ErrObjectNotFound}, {500, ErrDockerUnavailable}} {
+		d := &rmDocker{state: "exited", inspect: tc.inspect, deleteCode: 204}
+		err := d.client(t).RemoveContainer(context.Background(), synthID64)
+		var sc *StateCheckError
+		if !errors.As(err, &sc) || !errors.Is(err, tc.want) {
+			t.Errorf("inspect %d: %v", tc.inspect, err)
+		}
+	}
+	c := newHTTPClient(t.TempDir() + "/missing.sock")
+	var sc *StateCheckError
+	if err := c.RemoveContainer(context.Background(), synthID64); !errors.As(err, &sc) {
+		t.Errorf("unreachable: %v", err)
+	}
+	// A refusal because of the state is not a read failure.
+	d := &rmDocker{state: "running", deleteCode: 204}
+	if err := d.client(t).RemoveContainer(context.Background(), synthID64); errors.As(err, &sc) || !errors.Is(err, ErrConflict) {
+		t.Errorf("running: %v", err)
+	}
+	// A failure of the DELETE itself is not a state-check failure.
+	d = &rmDocker{state: "exited", deleteCode: 500}
+	if err := d.client(t).RemoveContainer(context.Background(), synthID64); errors.As(err, &sc) {
+		t.Errorf("delete 500: %v", err)
+	}
+}

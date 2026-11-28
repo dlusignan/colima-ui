@@ -283,3 +283,53 @@ func TestTargetsRefuseHostileNamesOnTheRealClient(t *testing.T) {
 		t.Fatalf("path = %q", last.path)
 	}
 }
+
+// dropAfterHeader wraps inner: a request for which match is true gets the
+// status and the start of a body, then the connection is cut.
+func dropAfterHeader(inner http.Handler, status int, match func(*http.Request) bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !match(r) {
+			inner.ServeHTTP(w, r)
+			return
+		}
+		io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", "500")
+		w.WriteHeader(status)
+		io.WriteString(w, `{"Id":"`)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	})
+}
+
+// A connection cut while the answer of an accepted write is read: Docker acted,
+// so these are successes with unknown details, never errors that invite a retry.
+func TestDropAfterAcceptedStatusIsSuccessWithUnknownResult(t *testing.T) {
+	t.Run("network create", func(t *testing.T) {
+		d := &netDocker{}
+		h := dropAfterHeader(d.handler(), 201, func(r *http.Request) bool {
+			return r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/networks/create")
+		})
+		n, err := newHTTPClient(startFakeDocker(t, h)).CreateNetwork(context.Background(), "synthetic-net", false, "")
+		if err != nil || n.Name != "synthetic-net" || n.ID != "" {
+			t.Fatalf("%v %+v", err, n)
+		}
+	})
+	t.Run("remove image", func(t *testing.T) {
+		d := &imgDocker{inspect: inspectAll("app:v1")}
+		h := dropAfterHeader(d.handler(), 200, func(r *http.Request) bool { return r.Method == "DELETE" })
+		res, err := newHTTPClient(startFakeDocker(t, h)).RemoveImage(context.Background(), "app:v1")
+		if err != nil || res.Complete || res.Count != nil {
+			t.Fatalf("%v %+v", err, res)
+		}
+	})
+	t.Run("prune volumes", func(t *testing.T) {
+		d := &volDocker{}
+		h := dropAfterHeader(d.handler(), 200, func(r *http.Request) bool {
+			return r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/volumes/prune")
+		})
+		res, err := newHTTPClient(startFakeDocker(t, h)).PruneVolumes(context.Background())
+		if err != nil || res.Complete || res.RemovedCount != nil || res.ReclaimedBytes != nil {
+			t.Fatalf("%v %+v", err, res)
+		}
+	})
+}

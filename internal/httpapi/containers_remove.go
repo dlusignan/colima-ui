@@ -71,7 +71,8 @@ func (c *containerActionRoutes) remove(w http.ResponseWriter, r *http.Request) e
 
 // refusedBeforeWork reports whether err means Docker certainly did nothing.
 func refusedBeforeWork(err error) bool {
-	return errors.Is(err, dockerc.ErrObjectNotFound) ||
+	var sc *dockerc.StateCheckError
+	return errors.As(err, &sc) || errors.Is(err, dockerc.ErrObjectNotFound) ||
 		errors.Is(err, dockerc.ErrConflict) ||
 		errors.Is(err, dockerc.ErrBadName) ||
 		errors.Is(err, dockerc.ErrVMNotRunning) ||

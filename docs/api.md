@@ -888,7 +888,7 @@ Response `200`:
 - `removedCount` is the number of volumes Docker says it deleted. `truncated` is `true` when `removed` lists fewer names than `removedCount` (more than 1000 volumes, or names that were left out). Names are never dropped without `truncated` being set.
 - `reclaimedBytes` is the space Docker says it freed, at least `0`.
 - `includesNamedVolumes` is `true`: on the Docker API version this backend pins (v1.41) the prune removes every volume that no container uses, **named volumes included**, not only anonymous ones. A volume you created by name and have not attached yet is removed too.
-- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large or not the expected JSON, or `SpaceReclaimed` does not fit a 64-bit integer. The volumes are already gone, so the route still answers `200` and writes a `success` row; it reports what it does not know as `null` (`removedCount`, `reclaimedBytes`) and `removed` may be empty or short. A client must show this as "the prune ran, the figures are unknown", never as a failure:
+- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline, or `SpaceReclaimed` does not fit a 64-bit integer. The volumes are already gone, so the route still answers `200` and writes a `success` row; it reports what it does not know as `null` (`removedCount`, `reclaimedBytes`) and `removed` may be empty or short. A client must show this as "the prune ran, the figures are unknown", never as a failure:
 
 ```json
 {
@@ -948,7 +948,7 @@ Response `201`, the same fields as a list entry (3.14):
 }
 ```
 
-If Docker answered `201` but its answer could not be read, the network exists and the route still answers `201` with `"id": ""`: the list (3.14) has the id.
+If Docker answered `201` but its answer could not be read (too large, not the expected JSON, or cut off by a dropped connection or the deadline), the network exists and the route still answers `201` with `"id": ""`: the list (3.14) has the id.
 
 Errors: the shared ones of 1.3, plus `409 conflict` (`details.name`) when a network with that exact name exists, and `422` for `name` or `subnet`. Duplicate names are refused in two ways. The backend first looks the name up (an inspect) and does not create anything if that lookup fails for any reason other than "no such network". Only a network whose name equals the requested one counts as a duplicate: a name that merely starts an existing network's id is free, and so is a lookup Docker answers with `400` (an ambiguous id prefix or two networks of one name, where no single network is meant). The create request also carries `CheckDuplicate`, because on Docker API v1.41 a create without it makes a second network with the same name, which then cannot be addressed by name. Docker's own documentation calls that check best effort, so two creates of one name racing each other can both pass and leave two networks with that name; the list shows both by id. This was checked against the published API description only; no network was created on any engine to test it.
 
@@ -1019,7 +1019,7 @@ Response `200`:
 
 - `removed` lists the networks Docker deleted (sorted, `[]` when there was nothing to remove), at most 1000 valid names. Names that do not follow the object name rule of 1.3 are never listed or echoed.
 - `removedCount` is the number of networks Docker says it deleted. `truncated` is `true` when `removed` lists fewer names than `removedCount`.
-- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read: the body was too large or not the expected JSON. The networks are already gone, so the route still answers `200`, writes a `success` row and reports `removedCount` as `null` with `removed` empty. A client must show this as "the prune ran, the list is unknown", never as a failure:
+- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline. The networks are already gone, so the route still answers `200`, writes a `success` row and reports `removedCount` as `null` with `removed` empty. A client must show this as "the prune ran, the list is unknown", never as a failure:
 
 ```json
 {
@@ -1122,7 +1122,7 @@ Response `200`:
 
 - `untagged` lists the references Docker removed and `deleted` the images it deleted (12 character ids). Both are sorted, at most 1000 entries each, and contain only validated strings: anything else is never listed or echoed.
 - `removedCount` is the number of entries Docker reported (untagged plus deleted). `truncated` is `true` when the lists hold fewer entries than `removedCount`.
-- `resultComplete` is `false` when Docker answered `200` (it acted) but an answer could not be read in full. The route still answers `200`, writes a `success` row and reports `removedCount` as `null`; the lists may be short. A client must show this as "the removal ran, the details are unknown", never as a failure:
+- `resultComplete` is `false` when Docker answered `200` (it acted) but an answer could not be read in full (too large, not the expected JSON, or cut off by a dropped connection or the deadline). The route still answers `200`, writes a `success` row and reports `removedCount` as `null`; the lists may be short. A client must show this as "the removal ran, the details are unknown", never as a failure:
 
 ```json
 {
@@ -1171,7 +1171,7 @@ Response `200`:
 
 - `untagged`, `deleted`, `removedCount` and `truncated` mean what they mean in 3.28 (sorted, at most 1000 validated entries each, nothing dropped without `truncated`).
 - `reclaimedBytes` is the space Docker says it freed, at least `0`. `all` echoes the mode that ran.
-- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large or not the expected JSON, or `SpaceReclaimed` does not fit a 64-bit integer. The images are already gone, so the route still answers `200` and writes a `success` row; what it does not know is `null` (`removedCount` and or `reclaimedBytes`) and the lists may be empty or short. A client must show this as "the prune ran, the figures are unknown":
+- `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline, or `SpaceReclaimed` does not fit a 64-bit integer. The images are already gone, so the route still answers `200` and writes a `success` row; what it does not know is `null` (`removedCount` and or `reclaimedBytes`) and the lists may be empty or short. A client must show this as "the prune ran, the figures are unknown":
 
 ```json
 {
@@ -1543,7 +1543,7 @@ Errors, on top of the shared ones of 1.3:
 | `422` | `invalid_request` | The id is not a container id (`details.fields.id`) |
 | `502` | `docker_unavailable` | The socket is missing or not answering, Docker answered with an error, or it did not answer in time |
 
-Docker's error text is never returned. One action log row `docker.container.remove` is written per request that reaches Docker, with as `detail` the first 12 characters of the id followed by `removed=true`, `removed=false` or `removed=unknown`. A `failed` row says `removed=false` when the container was refused or not there (`404`, `409`, or the VM not running) and `removed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out), because the container may be gone. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
+Docker's error text is never returned. One action log row `docker.container.remove` is written per request that reaches Docker, with as `detail` the first 12 characters of the id followed by `removed=true`, `removed=false` or `removed=unknown`. A `failed` row says `removed=false` when the container was refused or not there (`404`, `409`, or the VM not running) or when its state could not be read (the socket failed or timed out on that read: no `DELETE` was sent), and `removed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out during the `DELETE` itself), because the container may be gone. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
 
 ### 3.40 `POST /api/profiles/{name}/containers/prune`
 

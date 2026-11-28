@@ -26,6 +26,15 @@ type ContainerPruneResult struct {
 // including a state this client cannot read, is refused (fail closed).
 var removableStates = map[string]bool{"created": true, "exited": true, "dead": true}
 
+// StateCheckError wraps a failure of the state read that RemoveContainer makes
+// before its DELETE. No DELETE was sent when it is returned, so the container
+// is certainly unchanged; the wrapped error (not found, Docker unavailable,
+// timeout) still matches errors.Is as before.
+type StateCheckError struct{ Err error }
+
+func (e *StateCheckError) Error() string { return e.Err.Error() }
+func (e *StateCheckError) Unwrap() error { return e.Err }
+
 // RemoveContainer removes one stopped container by full id (ValidContainerID;
 // anything else gives ErrBadName before any request). It never forces and never
 // removes volumes or links: force=0, v=0 and link=0 are sent explicitly. The
@@ -33,7 +42,7 @@ var removableStates = map[string]bool{"created": true, "exited": true, "dead": t
 // restarting or removing container, or one in a state that cannot be read, gives
 // ErrConflict without a DELETE. The container can still change between that
 // read and the DELETE, so Docker's own 409 (and 403) also give ErrConflict. An
-// unknown id gives ErrObjectNotFound, also when it vanished after the check.
+// unknown id gives ErrObjectNotFound, also when it vanished after the check. A failed state read is a *StateCheckError (no DELETE was sent).
 func (c *httpClient) RemoveContainer(ctx context.Context, id string) error {
 	t, err := containerTarget(id, "")
 	if err != nil {
@@ -41,7 +50,7 @@ func (c *httpClient) RemoveContainer(ctx context.Context, id string) error {
 	}
 	d, err := c.InspectContainer(ctx, id)
 	if err != nil {
-		return err
+		return &StateCheckError{Err: err}
 	}
 	if !removableStates[d.Status] {
 		return ErrConflict
