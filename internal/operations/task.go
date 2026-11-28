@@ -37,14 +37,26 @@ type TaskRequest struct {
 	// profile, make SubmitTask fail with *TaskBlockedError. The check happens
 	// under the same mutex as the limits, so it cannot race the reservation.
 	RefuseWhileRunning []Action
-	Run                TaskFunc
+	// RefuseWhileProfileRunning lists colima job actions that, while one runs
+	// on THIS profile, make SubmitTask fail with *TaskBlockedError. Checked
+	// under the same mutex as the limits, like RefuseWhileRunning.
+	RefuseWhileProfileRunning []Action
+	// Group, when set, replaces the action in the limit key, so several
+	// actions share one MaxPerProfile limit and one duplicate check per
+	// subject (the four Compose project actions share "compose": one job per
+	// project, at most N per profile).
+	Group string
+	Run   TaskFunc
 }
 
 // emitAfterCancelWait bounds how long a line emitted after cancel waits for
 // the pump.
 const emitAfterCancelWait = 100 * time.Millisecond
 
-func taskGroupKey(profile string, a Action) string {
+func taskGroupKey(profile string, a Action, group string) string {
+	if group != "" {
+		return slotKey(profile) + "\x00group:" + group
+	}
 	return slotKey(profile) + "\x00" + string(a)
 }
 
@@ -70,7 +82,14 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 			return JobSummary{}, e
 		}
 	}
-	group := taskGroupKey(r.Profile, r.Action)
+	if len(r.RefuseWhileProfileRunning) > 0 {
+		if s, ok := m.slots[slotKey(r.Profile)]; ok && s.job != nil && slices.Contains(r.RefuseWhileProfileRunning, s.job.action) {
+			e := &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
+			m.mu.Unlock()
+			return JobSummary{}, e
+		}
+	}
+	group := taskGroupKey(r.Profile, r.Action, r.Group)
 	dup := group + "\x00" + r.Subject
 	if id, ok := m.taskKeys[dup]; ok {
 		m.mu.Unlock()
@@ -90,6 +109,8 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 		return JobSummary{}, ErrIDExhausted
 	}
 	ctx, cancel := context.WithCancel(m.base)
+	td := &taskDetail{}
+	ctx = context.WithValue(ctx, taskDetailKey{}, td)
 	j := &job{
 		id:        id,
 		profile:   r.Profile,
@@ -116,6 +137,7 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 	// once is still reported as running to the caller that started it.
 	sum := j.summary()
 	proc := startTaskProc(ctx, cancel, r.Run)
+	proc.detail = td
 	j.setProc(proc)
 	go m.pump(j, proc)
 	return sum, nil
@@ -149,6 +171,37 @@ type taskProc struct {
 	exit   colima.Exit
 	// notRun is written before done closes: the task ended with ErrTaskNotRun.
 	notRun bool
+	detail *taskDetail
+}
+
+type taskDetailKey struct{}
+
+// taskDetail holds the fixed audit text a task sets about its own work.
+type taskDetail struct {
+	mu sync.Mutex
+	s  string
+}
+
+// SetTaskDetail records a short text for the action log row of a task job (for
+// example counts of what the task did). The last call wins. The task must build
+// it from validated parts only: the action log keeps printable ASCII and drops
+// anything else. It is a no-op outside a task job.
+func SetTaskDetail(ctx context.Context, s string) {
+	if td, ok := ctx.Value(taskDetailKey{}).(*taskDetail); ok {
+		td.mu.Lock()
+		td.s = s
+		td.mu.Unlock()
+	}
+}
+
+// TaskDetail returns what the task set with SetTaskDetail. It is read after Wait.
+func (p *taskProc) TaskDetail() string {
+	if p.detail == nil {
+		return ""
+	}
+	p.detail.mu.Lock()
+	defer p.detail.mu.Unlock()
+	return p.detail.s
 }
 
 func startTaskProc(ctx context.Context, cancel context.CancelFunc, run TaskFunc) *taskProc {

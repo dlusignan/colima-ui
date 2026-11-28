@@ -353,3 +353,77 @@ func TestTaskClosingLineAfterCancelIsAlwaysRecorded(t *testing.T) {
 		eventually(t, "released", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return len(m.taskKeys) == 0 })
 	}
 }
+
+func TestTaskGroupSharesLimitsAcrossActionsAndSubjectsAreUniquePerGroup(t *testing.T) {
+	m, _, _ := newTestManager(t, nil)
+	started := make(chan struct{}, 4)
+	req := func(a Action, subject string) TaskRequest {
+		return TaskRequest{Action: a, Profile: "dev", Subject: subject, Group: "compose", MaxPerProfile: 2, Run: blockUntilCancelled(started)}
+	}
+	s1, err := m.SubmitTask(req(ActionComposeStart, "web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same project under another verb is a duplicate and names the job.
+	_, err = m.SubmitTask(req(ActionComposeStop, "web"))
+	var busy *TaskBusyError
+	if !errors.Is(err, ErrDuplicateTask) || !errors.As(err, &busy) || busy.JobID != s1.ID {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if _, err := m.SubmitTask(req(ActionComposeStop, "api")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SubmitTask(req(ActionComposeRemove, "db")); !errors.Is(err, ErrTooManyTasks) {
+		t.Fatalf("limit: %v", err)
+	}
+	// Another profile has its own budget, and the ungrouped limit is separate.
+	other := req(ActionComposeStart, "web")
+	other.Profile = "prod"
+	if _, err := m.SubmitTask(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SubmitTask(taskReq("dev", "a:1", blockUntilCancelled(started))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTaskRefuseWhileProfileRunningOnlyLooksAtItsProfile(t *testing.T) {
+	m, _, _ := newTestManager(t, nil)
+	if _, err := m.Submit(Request{Action: ActionStop, Profile: "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(context.Context, func(string)) error { return nil }
+	r := TaskRequest{Action: ActionComposeStart, Profile: "dev", Subject: "web", RefuseWhileProfileRunning: []Action{ActionStop}, Run: run}
+	var blocked *TaskBlockedError
+	if _, err := m.SubmitTask(r); !errors.As(err, &blocked) || blocked.Action != ActionStop || blocked.JobID == "" {
+		t.Fatalf("err = %v", err)
+	}
+	r.Profile = "prod"
+	if _, err := m.SubmitTask(r); err != nil {
+		t.Fatalf("other profile: %v", err)
+	}
+	// A job whose action is not listed does not block.
+	r.Profile, r.Subject, r.RefuseWhileProfileRunning = "dev", "api", []Action{ActionDelete}
+	if _, err := m.SubmitTask(r); err != nil {
+		t.Fatalf("unlisted action: %v", err)
+	}
+}
+
+func TestTaskDetailReachesTheFinishedSummary(t *testing.T) {
+	obs := &recObserver{}
+	m, _, _ := newTestManager(t, func(o *Options) { o.Observers = []Observer{obs} })
+	s, err := m.SubmitTask(taskReq("dev", "x", func(ctx context.Context, emit func(string)) error {
+		SetTaskDetail(ctx, "first")
+		SetTaskDetail(ctx, "project=web started=1")
+		return nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, s.ID, StateSucceeded)
+	got, _ := m.Get(s.ID)
+	if got.TaskDetail != "project=web started=1" {
+		t.Fatalf("detail = %q", got.TaskDetail)
+	}
+	SetTaskDetail(context.Background(), "ignored") // outside a task: no-op, no panic
+}

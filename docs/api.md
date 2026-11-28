@@ -125,11 +125,11 @@ Error codes in use:
 
 Reserved for later: `unsupported_version` (`502` or `409`, decided in the Colima versions issue #1). It is additive and no route changes if it arrives.
 
-For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36, 3.38 and 3.39) use `id` (the path parameter) and the container prune (3.40) uses `confirm`. Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
+For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36, 3.38 and 3.39) use `id` (the path parameter) and the container prune (3.40) and the Compose project remove (3.41) use `confirm`. Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
 
 ## 3. Routes
 
-There are 50 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 54 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -183,6 +183,10 @@ There are 50 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/kubernetes/reset` | Reset the cluster, destroying its workloads and state; needs a confirmation text (3.34) |
 | `POST` | `/api/profiles/{name}/kubernetes/delete` | Delete the cluster, destroying its workloads and state; needs a confirmation text (3.34) |
 | `POST` | `/api/colima/cache/prune` | Clear Colima's cached downloads as a global job; needs a confirmation text (3.35) |
+| `POST` | `/api/profiles/{name}/compose/{project}/start` | Start every container of a Compose project as a job, dependencies first (3.41) |
+| `POST` | `/api/profiles/{name}/compose/{project}/stop` | Stop every container of a Compose project as a job, dependants first (3.41) |
+| `POST` | `/api/profiles/{name}/compose/{project}/restart` | Stop, then start, a Compose project as a job (3.41) |
+| `POST` | `/api/profiles/{name}/compose/{project}/remove` | Remove the containers of a stopped Compose project as a job; needs a confirmation text (3.41) |
 | `GET` | `/api/events` | Server Sent Events stream |
 
 ### 3.1 `GET /healthz`
@@ -314,7 +318,7 @@ Response `200`:
 
 Fields:
 
-- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull` job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
+- `action`: `start`, `stop`, `restart`, `update`, `delete` (3.32), `create` (3.17), `image-pull` (3.30), `compose-start`, `compose-stop`, `compose-restart` or `compose-remove` (3.41), or `kubernetes-start`, `kubernetes-stop`, `kubernetes-reset` or `kubernetes-delete` (3.34). An `image-pull` or Compose job has `exitCode` `0` when it succeeded, `1` when it failed and `null` when it was cancelled; its `output` is a compact progress text, not process output.
 - `state`: `running`, `succeeded`, `failed` or `cancelled`.
 - `finishedAt` and `exitCode` are `null` while the job is running. `exitCode` is also `null` for a cancelled job whose process was killed.
 - `output` holds the captured lines in order. Each line has a per-job `seq` that starts at 1 and rises by 1. Lines keep their ANSI escape sequences.
@@ -1580,6 +1584,54 @@ Response `200`:
 - `resultComplete` is `false` when Docker ran the prune (it answered `200`) but its answer could not be read in full: the body was too large, not the expected JSON or cut off by a dropped connection or the deadline, or `SpaceReclaimed` does not fit a 64-bit integer. The containers are already gone, so the route still answers `200` and writes a `success` row; it reports what it does not know as `null` (`removedCount`, `reclaimedBytes`) and `removed` may be empty or short. A client must show this as "the prune ran, the figures are unknown", never as a failure.
 
 Errors: the shared ones of 1.3, plus the `422` and `400` above. One action log row `docker.container.prune` is written per request that reaches Docker, with the detail `removed=N` (Docker's count), `removed=unknown` when the count is unknown (also after a failure that may have happened, such as a timeout), and `removed=0` when Docker refused. Docker's error text is never returned.
+
+### 3.41 `POST /api/profiles/{name}/compose/{project}/{start|stop|restart|remove}`
+
+Token: yes. Acts on every container of one Compose project as a job. A project action can take minutes (a stop waits out each container's grace period), so the route answers `202` at once and the client follows the job like an image pull (3.30, 3.5, 3.6 and section 5). The project is named in the path; the client never names a container. The backend finds the containers itself with Docker's own list filter on the label `com.docker.compose.project=<project>` (the filter is built as JSON from the validated name, never from joined text) and acts on exactly those. Containers of other projects, and containers without the label, are never touched. The `docker compose` command is never run.
+
+1. **The project name.** `{project}` must match `^[a-z0-9][a-z0-9_-]*$` and be at most 64 characters. Anything else is `404 not_found` before the profile is read and before any Docker call, and the text is never echoed. A valid name with no containers is `404 not_found` as well.
+2. **Body.** `start`, `stop` and `restart` take no body (an empty body only; anything else, `{}` included, is `400 bad_request`). `remove` deletes containers, so it needs `{"confirm": "remove-project"}`: the key is exactly `confirm` (case-sensitive, no duplicates), the value exactly `remove-project`. A missing body, a missing or `null` key and any other string are `422 invalid_request` with `details.fields.confirm`; another key, a repeated key, a wrong type, trailing data, a non-object body and a body over 1 KiB are `400 bad_request`. Docker is not reached in any of these cases.
+3. **Rules of 1.3 first.** The profile must exist and run the Docker runtime (`409 invalid_state`), and a start, stop, restart, create or delete job running on the profile is `409 profile_busy` (the manager repeats the check under its own lock when it creates the job). The job holds no profile slot, like an image pull.
+4. **Limits.** One project job at a time per profile and project, whatever the verb: a second is `409 conflict` with `details.jobId` (the running job) and `details.name` (the project). At most 2 project jobs per profile: a third is `409 conflict` with `details.limit` `2`. Both limits are released when the job's final state is recorded. A delete of the profile is refused while a project job runs on it (`task_running`, 3.32).
+5. **Remove only a stopped project.** The route answers `409 invalid_state` with `details.reason` `project_running` (and `details.status` `running`) when any container of the project is not `created`, `exited` or `dead` (a state that cannot be read counts as not stopped). The job checks this again when it runs and fails without removing anything if a container has started meanwhile. Containers are removed one by one with the same call as 3.39: never forced, never with their volumes or links.
+
+Response `202`:
+
+```json
+{
+  "jobId": "j_8f3a2c",
+  "action": "compose-start",
+  "profile": "default",
+  "state": "running"
+}
+```
+
+`action` is `compose-start`, `compose-stop`, `compose-restart` or `compose-remove`; `profile` is the real profile. `GET /api/jobs/{id}` (3.5), `POST /api/jobs/{id}/cancel` (3.6) and the `job.output` and `job.finished` events (5.3) work as for any job.
+
+The job:
+
+1. **Order.** Each container's `com.docker.compose.depends_on` label (`service:condition:required,...`) says which services it needs. The label is read tolerantly: entries with an invalid service name, a label over 4096 bytes, more than 64 entries and repeated services are ignored, an unknown or missing condition counts as `service_started`, and a dependency on a service that has no container in the project is ignored. Start runs dependencies first. Stop and remove run in the reverse order. Restart stops everything in reverse order, then starts everything in start order. Ties are broken by service, name and id, and a dependency cycle is broken at the first remaining container in that order, so the order is always the same for the same project and a cycle never hangs.
+2. **One call per container.** The job calls the same validated operations as 3.36 and 3.39 with the full id, one container at a time, and writes one progress line each: `Starting api (2 of 5)`, `Stopping api (1 of 5)`, `Removing api (3 of 5)`. A container already in the target state is skipped with a line (`Skipping db, already running (1 of 5)`); a container that was removed since the list is counted as gone. Lines name a container by its service, else its name, else its short id, never anything else from a label.
+3. **Waiting.** Before a container starts, the job waits for each dependency whose condition is `service_healthy` (the dependency's health must be `healthy`) or `service_completed_successfully` (it must have exited with code 0), for up to 60 seconds per dependency, looking once a second and stopping at once on cancel. It fails at once, without waiting longer, when the dependency reports `unhealthy`, has no health check, has exited before becoming healthy, or exited with another code. Otherwise a timeout fails the job. The closing line names the dependency service, for example `error: db did not become healthy in time. api was not started.`
+4. **Failure.** The first failure ends the job `failed` (`exitCode` `1`). The dependants of the failed container are not touched, nothing after it runs, and the containers already done stay as they are (no rollback). The closing line names the container or service. The text is fixed (`Docker refused to start api in its current state.`, `Docker is not reachable.`, `Docker did not answer in time.`); Docker's own text is never shown.
+5. **Closing line.** Every end writes one: `Project web started: 3 started, 1 already running.`, `Project web stopped: ...`, `Project web restarted: 3 stopped, 3 started.`, `Project web removed: 3 containers removed, 0 already gone. Volumes were kept.`, an `error: ...` line for a failure, or `Project web start cancelled after 2 of 5 containers.` after a cancel.
+6. **Cancel and shutdown.** A cancel is checked between containers and inside every call (including a wait); a container call that was in flight is cut. The backend's shutdown cancels running project jobs and waits for them.
+7. **Not run.** A job that never changed anything (the project could not be read, it had no containers by the time the job ran, a remove found a running container, a cancel before the first call, Docker refused the very first call) is reported as not run in its log row, and the output says why.
+
+Errors (before the job exists): the shared ones of 1.3, plus:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `not_found` | The project name is not valid, or the project has no containers |
+| `409` | `invalid_state` | `remove` while a container of the project is not stopped (`details.reason` `project_running`), the VM is not running, or the profile does not use Docker |
+| `409` | `conflict` | A job already runs on this project (`details.jobId`, `details.name`), or the profile already runs 2 project jobs (`details.limit`) |
+| `409` | `profile_busy` | A start, stop, restart, create or delete job runs on the profile (`details.jobId`) |
+| `422` | `invalid_request` | `remove` without the exact confirmation text (`details.fields.confirm`) |
+| `400` | `bad_request` | The body rules of point 2 |
+| `502` | `docker_unavailable` | The project's containers could not be listed |
+| `503` | `shutting_down` | The backend is stopping and accepts no new jobs |
+
+Audit. The per-container rows of 3.36 and 3.39 (`docker.container.start`, `.stop`, `.remove`, with the short id and `changed=` or `removed=`) are written for every call the job makes, so the log reads the same whether a container was acted on alone or through its project. In addition one row `docker.compose.<verb>` (`start`, `stop`, `restart` or `remove`) is written when the job ends, with the outcome `success`, `failed` or `cancelled` and a detail of the project name and counts, such as `project=web started=3 skipped=1 failed=0 of 4`, or `project=web not run`. No label value other than the project name is ever logged: service names, dependency lists and Docker text stay out of the log.
 
 ## 4. Routes that do not exist
 

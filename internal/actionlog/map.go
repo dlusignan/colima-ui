@@ -33,6 +33,9 @@ func entryForJob(s operations.JobSummary) (e store.ActionEntry, ok bool) {
 	if s.Action == operations.ActionCachePrune {
 		return entryForCachePrune(s, e)
 	}
+	if verb, ok := composeVerb(s.Action); ok {
+		return entryForCompose(s, e, verb)
+	}
 	var detail string
 	switch s.State {
 	case operations.StateSucceeded:
@@ -190,5 +193,52 @@ func entryForCachePrune(s operations.JobSummary, e store.ActionEntry) (store.Act
 		return e, false
 	}
 	e.Detail = &detail
+	return e, true
+}
+
+// composeVerb returns the verb of a Compose project action.
+func composeVerb(a operations.Action) (string, bool) {
+	switch a {
+	case operations.ActionComposeStart:
+		return "start", true
+	case operations.ActionComposeStop:
+		return "stop", true
+	case operations.ActionComposeRestart:
+		return "restart", true
+	case operations.ActionComposeRemove:
+		return "remove", true
+	}
+	return "", false
+}
+
+// entryForCompose maps a finished Compose project job to
+// "docker.compose.<verb>". The detail is the task's own counts (the project name
+// the submitter validated and numbers, see operations.SetTaskDetail), and says
+// "not run" when the job never changed anything. When the task set none, or the
+// text is not plain printable ASCII, the detail is the subject alone if that is
+// plain, so a row never carries text from Docker or labels.
+func entryForCompose(s operations.JobSummary, e store.ActionEntry, verb string) (store.ActionEntry, bool) {
+	e.Action = "docker.compose." + verb
+	switch s.State {
+	case operations.StateSucceeded:
+		e.Outcome = OutcomeSuccess
+	case operations.StateFailed:
+		e.Outcome = OutcomeFailed
+	case operations.StateCancelled:
+		e.Outcome = OutcomeCancelled
+	default:
+		return e, false
+	}
+	plain := func(d string) bool {
+		return d != "" && len(d) <= 255 && !strings.ContainsFunc(d, func(r rune) bool { return r < 0x20 || r > 0x7e })
+	}
+	switch {
+	case plain(s.TaskDetail):
+		d := s.TaskDetail
+		e.Detail = &d
+	case plain(s.Subject):
+		d := "project=" + s.Subject
+		e.Detail = &d
+	}
 	return e, true
 }

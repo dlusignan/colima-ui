@@ -68,6 +68,22 @@ type Fake struct {
 	// ContainerDetail is the InspectContainer answer.
 	ContainerDetail dockerc.ContainerDetail
 
+	// ComposeMembers is what ComposeProject answers, by project name. Entries
+	// of other projects, and containers without a project, are simply not in
+	// the answer of a project they do not belong to. The map is read as is:
+	// set it before use, it is not guarded.
+	ComposeMembers map[string][]dockerc.ComposeMember
+
+	// ContainerDetailFunc, when set, answers InspectContainer first (ok false
+	// falls through to ContainerDetail); it may keep its own state under its own
+	// lock. ContainerHook, when set, runs after every
+	// InspectContainer, StartContainer, StopContainer, RestartContainer and
+	// RemoveContainer call is recorded and valid (method is the Client method
+	// name); a non-nil error it returns is the call's error, and it may block
+	// until ctx ends. Set both before use; they are not guarded.
+	ContainerDetailFunc func(id string) (dockerc.ContainerDetail, bool)
+	ContainerHook       func(ctx context.Context, method, id string) error
+
 	// ContainerPrune is the PruneContainers answer.
 	ContainerPrune dockerc.ContainerPruneResult
 
@@ -306,22 +322,55 @@ func (f *Fake) containerID(method, id string) error {
 	return err
 }
 
-func (f *Fake) StartContainer(_ context.Context, id string) (bool, error) {
+// hook runs ContainerHook for a call that passed validation.
+func (f *Fake) hook(ctx context.Context, method, id string) error {
+	if f.ContainerHook == nil {
+		return nil
+	}
+	return f.ContainerHook(ctx, method, id)
+}
+
+// ComposeProject validates like the real client (dockerc.ValidComposeProject,
+// else ErrBadName), records the call with the project first in Args, and
+// returns a copy of the members set for the project.
+func (f *Fake) ComposeProject(_ context.Context, project string) ([]dockerc.ComposeMember, error) {
+	err := f.record("ComposeProject", project)
+	if !dockerc.ValidComposeProject(project) {
+		return nil, dockerc.ErrBadName
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(f.ComposeMembers[project]), nil
+}
+
+var _ dockerc.ComposeReader = (*Fake)(nil)
+
+func (f *Fake) StartContainer(ctx context.Context, id string) (bool, error) {
 	if err := f.containerID("StartContainer", id); err != nil {
 		return false, err
 	}
-	return !f.ContainerUnchanged, nil
-}
-
-func (f *Fake) StopContainer(_ context.Context, id string) (bool, error) {
-	if err := f.containerID("StopContainer", id); err != nil {
+	if err := f.hook(ctx, "StartContainer", id); err != nil {
 		return false, err
 	}
 	return !f.ContainerUnchanged, nil
 }
 
-func (f *Fake) RestartContainer(_ context.Context, id string) (bool, error) {
+func (f *Fake) StopContainer(ctx context.Context, id string) (bool, error) {
+	if err := f.containerID("StopContainer", id); err != nil {
+		return false, err
+	}
+	if err := f.hook(ctx, "StopContainer", id); err != nil {
+		return false, err
+	}
+	return !f.ContainerUnchanged, nil
+}
+
+func (f *Fake) RestartContainer(ctx context.Context, id string) (bool, error) {
 	if err := f.containerID("RestartContainer", id); err != nil {
+		return false, err
+	}
+	if err := f.hook(ctx, "RestartContainer", id); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -341,12 +390,26 @@ func (f *Fake) UnpauseContainer(_ context.Context, id string) (bool, error) {
 	return true, nil
 }
 
-func (f *Fake) InspectContainer(_ context.Context, id string) (dockerc.ContainerDetail, error) {
-	return zeroOnErr(f.ContainerDetail, f.containerID("InspectContainer", id))
+func (f *Fake) InspectContainer(ctx context.Context, id string) (dockerc.ContainerDetail, error) {
+	if err := f.containerID("InspectContainer", id); err != nil {
+		return dockerc.ContainerDetail{}, err
+	}
+	if err := f.hook(ctx, "InspectContainer", id); err != nil {
+		return dockerc.ContainerDetail{}, err
+	}
+	if f.ContainerDetailFunc != nil {
+		if d, ok := f.ContainerDetailFunc(id); ok {
+			return d, nil
+		}
+	}
+	return f.ContainerDetail, nil
 }
 
-func (f *Fake) RemoveContainer(_ context.Context, id string) error {
-	return f.containerID("RemoveContainer", id)
+func (f *Fake) RemoveContainer(ctx context.Context, id string) error {
+	if err := f.containerID("RemoveContainer", id); err != nil {
+		return err
+	}
+	return f.hook(ctx, "RemoveContainer", id)
 }
 
 func (f *Fake) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {

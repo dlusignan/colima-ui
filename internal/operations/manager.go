@@ -236,6 +236,12 @@ func (m *Manager) pump(j *job, proc colima.Process) {
 		}
 		j.mu.Unlock()
 	}
+	if td, ok := proc.(interface{ TaskDetail() string }); ok {
+		d := td.TaskDetail()
+		j.mu.Lock()
+		j.taskDetail = d
+		j.mu.Unlock()
+	}
 	j.finish(state, code, exit.Tail, m.opts.Now())
 
 	m.mu.Lock()
