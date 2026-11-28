@@ -71,6 +71,7 @@ import type {
   JobRef,
   DeleteProfileRequest,
   CachePruneAccepted,
+  ComposeJobAccepted,
   CachePruneRequest,
   PullImageAccepted,
   PullImageRequest,
@@ -281,6 +282,13 @@ export const cachePruneAcceptedShape = {
   profile: 'string',
   state: 'string',
 } as const satisfies Record<keyof CachePruneAccepted, Kind>
+
+export const composeJobAcceptedShape = {
+  jobId: 'string',
+  action: 'string',
+  profile: 'string',
+  state: 'string',
+} as const satisfies Record<keyof ComposeJobAccepted, Kind>
 
 export const containerActionResultShape = {
   changed: 'boolean',

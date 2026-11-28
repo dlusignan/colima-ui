@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// RefuseWhenProfileBusy refuses a task while a colima job holds the slot of the
+// RefuseWhileProfileBusy refuses a task while a colima job holds the slot of the
 // SAME profile, with that job's id, and lets it through on other profiles and
 // while an exclusive hold (no job) is in place.
 func TestTaskRefusedWhileALifecycleJobRunsOnTheProfile(t *testing.T) {
@@ -14,7 +14,7 @@ func TestTaskRefusedWhileALifecycleJobRunsOnTheProfile(t *testing.T) {
 	run := func(ctx context.Context, _ func(string)) error { <-ctx.Done(); return ctx.Err() }
 	req := func(profile string) TaskRequest {
 		return TaskRequest{Action: ActionDockerCleanup, Profile: profile, Subject: DockerCleanupSubject,
-			RefuseWhenProfileBusy: true, Run: run}
+			RefuseWhileProfileBusy: true, Run: run}
 	}
 	job, err := m.Submit(Request{Action: ActionStart, Profile: "dev"})
 	if err != nil {
@@ -36,7 +36,7 @@ func TestTaskRefusedWhileALifecycleJobRunsOnTheProfile(t *testing.T) {
 	}
 	// Without the flag the same request is not refused.
 	r := req("dev")
-	r.RefuseWhenProfileBusy = false
+	r.RefuseWhileProfileBusy = false
 	if _, err := m.SubmitTask(r); err != nil {
 		t.Fatalf("flag off: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestTaskRefusedWhileALifecycleJobRunsOnTheProfile(t *testing.T) {
 	// An exclusive hold carries no job, so it does not refuse.
 	held, err := m.TryExclusive("held", func() error {
 		_, err := m.SubmitTask(TaskRequest{Action: ActionDockerCleanup, Profile: "held",
-			Subject: DockerCleanupSubject, RefuseWhenProfileBusy: true,
+			Subject: DockerCleanupSubject, RefuseWhileProfileBusy: true,
 			Run: func(context.Context, func(string)) error { return nil }})
 		return err
 	})

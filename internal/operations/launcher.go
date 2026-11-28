@@ -37,6 +37,13 @@ const (
 	// binary but belongs to no profile: it holds no slot and no Launcher sees
 	// it.
 	ActionCachePrune Action = "cache-prune"
+	// The four Compose project actions are task jobs (SubmitTask) that act on
+	// every container of one Compose project through the Docker client. They
+	// hold no profile slot and no Launcher sees them. Subject is the project.
+	ActionComposeStart   Action = "compose-start"
+	ActionComposeStop    Action = "compose-stop"
+	ActionComposeRestart Action = "compose-restart"
+	ActionComposeRemove  Action = "compose-remove"
 )
 
 // Request is a job request. Start, stop and restart take no other input: a

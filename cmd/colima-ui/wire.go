@@ -295,6 +295,11 @@ func (a *app) handler() http.Handler {
 		return operations.CachePruneTask(a.runner, includeLima)
 	}))
 
+	// #193 Compose project jobs (task jobs on the manager: no profile slot; the
+	// manager's observers write the per-job log row, the routes' audit the
+	// per-container rows)
+	opts = append(opts, httpapi.WithComposeProjects(a.gate, a.containers, a.mgr, a.mgr, a.store))
+
 	// #80 volumes and networks (#117 and #118 add the write routes, which need
 	// the job manager's busy lookup and the action log)
 	opts = append(opts, httpapi.WithVolumes(a.gate, a.containers, a.mgr, a.store))

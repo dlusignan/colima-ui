@@ -182,7 +182,7 @@ func (c *cleanupRoutes) run(w http.ResponseWriter, r *http.Request) error {
 					// context with the client resolved above.
 					sum, err := c.jobs.SubmitTask(operations.TaskRequest{
 						Action: operations.ActionDockerCleanup, Profile: profile,
-						Subject: operations.DockerCleanupSubject, RefuseWhenProfileBusy: true,
+						Subject: operations.DockerCleanupSubject, RefuseWhileProfileBusy: true,
 						Run: cleanupTask(cl, c.audit, profile),
 					})
 					var blocked *operations.TaskBlockedError

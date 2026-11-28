@@ -117,7 +117,7 @@ export interface KubernetesConfirmRequest {
  * /api/profiles, 3.17), or pulling an image (3.30; it never holds the profile's
  * start/stop slot, and its output is progress text rather than process output),
  * clearing Colima's download cache (3.35; a global job with an empty profile),
- * or cleaning up Docker (3.44; a task job that never holds the profile slot).
+ * or cleaning up Docker (3.45; a task job that never holds the profile slot).
  */
 export type JobAction =
   | ProfileAction
@@ -270,6 +270,17 @@ export interface CachePruneAccepted extends JobRef {
 }
 
 /**
+ * The 202 answer of a Compose project job (docs/api.md 3.41): a task job to
+ * follow like an image pull. Its `action` is not part of `JobAction` yet; the
+ * screen that starts these jobs adds it.
+ */
+export interface ComposeJobAccepted extends JobRef {
+  action: 'compose-start' | 'compose-stop' | 'compose-restart' | 'compose-remove'
+  profile: string
+  state: 'running'
+}
+
+/**
  * The 200 answer of `POST /api/profiles/{name}/containers/{id}/{start|stop|restart}`
  * (docs/api.md 3.36). `changed` is false when Docker said the container was
  * already in that state.
@@ -320,7 +331,7 @@ export interface DockerUsage {
   buildCache: DockerUsageCategory
 }
 
-/** Answer of `GET /api/profiles/{name}/docker/cleanup` (docs/api.md 3.43). Counts only; bytes are null when unknown. */
+/** Answer of `GET /api/profiles/{name}/docker/cleanup` (docs/api.md 3.44). Counts only; bytes are null when unknown. */
 export interface DockerCleanupPreview {
   containers: { count: number; bytes: number | null }
   networks: { count: number }
@@ -328,7 +339,7 @@ export interface DockerCleanupPreview {
   buildCache: { bytes: number | null }
 }
 
-/** Body of `POST /api/profiles/{name}/docker/cleanup` (3.44). `confirm` must be `clean-up-docker`. */
+/** Body of `POST /api/profiles/{name}/docker/cleanup` (3.45). `confirm` must be `clean-up-docker`. */
 export interface DockerCleanupRequest {
   confirm: string
 }
