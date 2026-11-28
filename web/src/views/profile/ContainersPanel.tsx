@@ -6,7 +6,7 @@ import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
 import { containerHealth, formatPorts } from '@/lib/containerStatus'
 import { formatBytes, formatRelativeTime } from '@/lib/format'
-import type { Profile } from '@/lib/api/types'
+import type { Container, Profile } from '@/lib/api/types'
 
 const dotClass = {
   running: 'bg-success',
@@ -28,6 +28,20 @@ const COLUMNS = [
   ['Logs', ''],
   ['Actions', ''],
 ] as const
+
+/** Running and paused containers still hold memory, so both count as Running. */
+function splitGroups(list: Container[]) {
+  const live: Container[] = []
+  const stopped: Container[] = []
+  for (const c of list) {
+    const h = containerHealth(c.status, c.state)
+    ;(h === 'running' || h === 'paused' ? live : stopped).push(c)
+  }
+  return [
+    { label: 'Running', items: live },
+    { label: 'Stopped', items: stopped },
+  ].filter((g) => g.items.length > 0)
+}
 
 const note = 'rounded-lg border border-border px-3 py-3 text-sm text-muted-foreground'
 
@@ -94,8 +108,18 @@ export function ContainersPanel({
               ))}
             </tr>
           </thead>
-          <tbody>
-            {list.map((c) => {
+          {splitGroups(list).map((g) => (
+          <tbody key={g.label}>
+            <tr className="border-b border-border bg-muted/40">
+              <th
+                colSpan={COLUMNS.length}
+                scope="colgroup"
+                className="px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground"
+              >
+                {g.label} ({g.items.length})
+              </th>
+            </tr>
+            {g.items.map((c) => {
               const health = containerHealth(c.status, c.state)
               const ports = formatPorts(c.ports)
               const created = new Date(c.createdAt)
@@ -144,6 +168,7 @@ export function ContainersPanel({
               )
             })}
           </tbody>
+          ))}
         </table>
       </div>
     )

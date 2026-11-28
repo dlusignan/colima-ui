@@ -147,3 +147,45 @@ describe('container actions', () => {
     await expectNoA11yViolations(document.body)
   })
 })
+
+describe('container groups', () => {
+  const headers = () => screen.getAllByRole('columnheader').filter((h) => h.getAttribute('scope') === 'colgroup')
+
+  it('splits running and paused from exited, crashed and other, with counts', async () => {
+    setup([
+      make({ id: '1', name: 'a-up', status: 'Up 1 hour', state: 'running' }),
+      make({ id: '2', name: 'b-down', status: 'Exited (0) 1 hour ago', state: 'exited' }),
+      make({ id: '3', name: 'c-paused', status: 'Up 1 hour (Paused)', state: 'paused' }),
+      make({ id: '4', name: 'd-crash', status: 'Exited (1) 1 hour ago', state: 'exited' }),
+      make({ id: '5', name: 'e-new', status: 'Created', state: 'created' }),
+    ])
+    await screen.findByRole('table')
+    const h = headers()
+    expect(h.map((x) => x.textContent)).toEqual(['Running (2)', 'Stopped (3)'])
+    expect(h.every((x) => x.getAttribute('colspan') === '9')).toBe(true)
+    const [run, stop] = screen.getAllByRole('rowgroup').slice(1)
+    expect(within(run).getByText('a-up')).toBeInTheDocument()
+    expect(within(run).getByText('c-paused')).toBeInTheDocument()
+    expect(within(run).getByText('(paused)')).toBeInTheDocument()
+    for (const n of ['b-down', 'd-crash', 'e-new']) expect(within(stop).getByText(n)).toBeInTheDocument()
+    expect(within(stop).getByText('(crashed)')).toBeInTheDocument()
+    expect(within(stop).getByRole('button', { name: 'Start b-down' })).toBeInTheDocument()
+  })
+
+  it('draws no empty group', async () => {
+    setup([make({ status: 'Up 1 hour', state: 'running' })])
+    await screen.findByRole('table')
+    expect(headers().map((x) => x.textContent)).toEqual(['Running (1)'])
+  })
+
+  it('moves a row to the other group when the refetch changes its state', async () => {
+    const { get, act, user } = setup([make({ status: 'Up 1 hour', state: 'running' })])
+    await screen.findByText('Running (1)')
+    act.mockResolvedValue({ changed: true })
+    get.mockResolvedValue({ containers: [make({ status: 'Exited (0) 1 second ago', state: 'exited' })] })
+    await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
+    expect(await screen.findByText('Stopped (1)')).toBeInTheDocument()
+    expect(screen.queryByText('Running (1)')).not.toBeInTheDocument()
+  })
+})

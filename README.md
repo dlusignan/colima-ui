@@ -9,7 +9,7 @@ Colima UI runs on your machine as a single binary. It reads Colima's own state (
 ### Done: available in the binary built from `main`
 
 1. **Dashboard.** One row per Colima profile with its status, runtime, CPUs, memory, disk, Colima version, source and warnings. Start, Stop and Restart buttons act on the real VM; Stop and Restart ask for confirmation first.
-2. **Profile page.** Status header with the same actions, a configuration summary, the containers of the VM (name, image, CPU and memory) and the recent action log, with links to the other tabs. Containers show their status text (for example "Exited (0) 3 days ago", with a text marker when a container crashed), their ports and when they were created.
+2. **Profile page.** Status header with the same actions, a configuration summary, the containers of the VM (name, image, CPU and memory) and the recent action log, with links to the other tabs. Containers show their status text (for example "Exited (0) 3 days ago", with a text marker when a container crashed), their ports and when they were created. The table splits into Running (paused containers included) and Stopped groups, each with a count.
 3. **Configuration editor.** Change a profile's CPUs, memory and disk with validation in the browser and again on the server. It tells you when a change needs a restart and offers to restart, and it warns before you leave with unsaved changes.
 4. **Capacity view.** What the VM is allocated versus what it really uses, as live charts for CPU, memory and disk over a chosen time range, plus a per-container table. Each chart has a "Show data" table for screen readers.
 5. **Operation log.** The output of every start, stop and restart in a terminal view, live while the job runs and available after it finishes.
