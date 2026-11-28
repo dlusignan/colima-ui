@@ -229,6 +229,8 @@ export const containerShape = {
   status: 'string',
   createdAt: 'string',
   ports: { arrayOf: containerPortShape },
+  composeProject: 'string',
+  composeService: 'string',
 } as const satisfies Record<keyof Container, Kind>
 
 export const containerListShape = {

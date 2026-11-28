@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -418,4 +419,40 @@ func TestContainersCarryTheFullID(t *testing.T) {
 func (f *fakeDockerClient) RemoveContainer(context.Context, string) error { return nil }
 func (f *fakeDockerClient) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
 	return dockerc.ContainerPruneResult{}, nil
+}
+
+// TestContainersComposeKeys pins the exact key set of one list entry, so a new
+// field (such as a raw label map) cannot slip into the response unnoticed.
+func TestContainersComposeKeys(t *testing.T) {
+	zeroWait(t)
+	fc := &fakeDockerClient{list: []dockerc.Container{
+		{ID: "aaa", Name: "web", State: "running", ComposeProject: "shop", ComposeService: "web"},
+		{ID: "bbb", Name: "solo", State: "exited"},
+	}}
+	rec := call(t, containersServer(&fakeGate{status: "Running"}, &fakeProvider{client: fc}), "GET", "/api/profiles/synthetic-a/containers", "")
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Containers []map[string]json.RawMessage `json:"containers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys := []string{"composeProject", "composeService", "cpuPercent", "createdAt", "fullId", "id", "image", "memoryBytes", "name", "ports", "state", "status"}
+	for _, c := range body.Containers {
+		var keys []string
+		for k := range c {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if !reflect.DeepEqual(keys, wantKeys) {
+			t.Fatalf("keys = %v", keys)
+		}
+	}
+	// solo sorts first; it has empty strings, never null.
+	if string(body.Containers[0]["composeProject"]) != `""` || string(body.Containers[0]["composeService"]) != `""` ||
+		string(body.Containers[1]["composeProject"]) != `"shop"` || string(body.Containers[1]["composeService"]) != `"web"` {
+		t.Fatalf("compose values: %v", body.Containers)
+	}
 }

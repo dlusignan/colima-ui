@@ -23,6 +23,11 @@ type Container struct {
 	Status  string    // Docker's status text, "Up 2 hours"
 	Created time.Time // UTC
 	Ports   []Port    // nil when Docker reports none
+
+	// ComposeProject and ComposeService come from the two Compose list labels,
+	// validated; "" when absent or not plain. No other label is kept.
+	ComposeProject string
+	ComposeService string
 }
 
 // Image is one entry of the image list.

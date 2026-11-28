@@ -206,6 +206,10 @@ export interface Container {
   status: string
   createdAt: string
   ports: ContainerPort[]
+  /** Compose project label, validated; empty when the container is not part of one. */
+  composeProject: string
+  /** Compose service label, validated; empty when unknown. */
+  composeService: string
 }
 
 export interface ContainerList {

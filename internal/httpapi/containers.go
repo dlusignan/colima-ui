@@ -33,6 +33,9 @@ type containerJSON struct {
 	Status      string     `json:"status"`
 	CreatedAt   string     `json:"createdAt"`
 	Ports       []portJSON `json:"ports"`
+	// ComposeProject and ComposeService are "" for a container outside Compose.
+	ComposeProject string `json:"composeProject"`
+	ComposeService string `json:"composeService"`
 }
 
 // portJSON is one port of a container. HostIP and HostPort are null for a port
@@ -158,7 +161,8 @@ func (c *containerRoutes) list(w http.ResponseWriter, r *http.Request) error {
 			ID: ct.ID, FullID: ct.FullID, Name: ct.Name, Image: ct.Image, State: ct.State,
 			CPUPercent: u.CPUPercent, MemoryBytes: u.MemoryBytes,
 			Status: ct.Status, CreatedAt: ct.Created.UTC().Format(time.RFC3339),
-			Ports: portsJSON(ct.Ports),
+			Ports:          portsJSON(ct.Ports),
+			ComposeProject: ct.ComposeProject, ComposeService: ct.ComposeService,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
