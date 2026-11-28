@@ -294,6 +294,10 @@ func (a *app) handler() http.Handler {
 	// manager's busy lookup and the action log)
 	opts = append(opts, httpapi.WithContainerActions(a.gate, a.containers, a.mgr, a.store))
 
+	// #195 Docker disk usage and build cache prune (a read, and a write that
+	// needs the job manager's busy lookup and the action log)
+	opts = append(opts, httpapi.WithDiskUsage(a.gate, a.containers, a.mgr, a.store))
+
 	// #81 engine
 	opts = append(opts, httpapi.WithEngine(a.gate, a.containers))
 

@@ -9,7 +9,11 @@ import type {
   ApiErrorBody,
   Container,
   ContainerActionResult,
+  BuildCachePruneRequest,
+  BuildCachePruneResult,
   ContainerPruneRequest,
+  DockerUsage,
+  DockerUsageCategory,
   ContainerPruneResult,
   ContainerRemoveResult,
   ContainerDetail,
@@ -292,6 +296,29 @@ export const containerPruneResultShape = {
   reclaimedBytes: 'number|null',
   resultComplete: 'boolean',
 } as const satisfies Record<keyof ContainerPruneResult, Kind>
+
+export const dockerUsageCategoryShape = {
+  totalBytes: 'number|null',
+  reclaimableBytes: 'number|null',
+  count: 'number',
+} as const satisfies Record<keyof DockerUsageCategory, Kind>
+
+export const dockerUsageShape = {
+  images: { shape: dockerUsageCategoryShape },
+  containers: { shape: dockerUsageCategoryShape },
+  volumes: { shape: dockerUsageCategoryShape },
+  buildCache: { shape: dockerUsageCategoryShape },
+} as const satisfies Record<keyof DockerUsage, Kind>
+
+export const buildCachePruneRequestShape = {
+  confirm: 'string',
+} as const satisfies Record<keyof BuildCachePruneRequest, Kind>
+
+export const buildCachePruneResultShape = {
+  removedCount: 'number|null',
+  reclaimedBytes: 'number|null',
+  resultComplete: 'boolean',
+} as const satisfies Record<keyof BuildCachePruneResult, Kind>
 
 export const containerStateDetailShape = {
   status: 'string',
