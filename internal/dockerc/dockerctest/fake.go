@@ -65,6 +65,9 @@ type Fake struct {
 	NetworkDetail  dockerc.NetworkDetail
 	NetworkPrune   dockerc.NetworkPruneResult
 
+	// ContainerDetail is the InspectContainer answer.
+	ContainerDetail dockerc.ContainerDetail
+
 	// Results of the image write methods.
 	ImageDetail  dockerc.ImageDetail
 	ImageRemoval dockerc.ImageRemoval
@@ -72,7 +75,7 @@ type Fake struct {
 
 	// ContainerUnchanged makes StartContainer and StopContainer answer
 	// changed=false, as Docker's 304 does for a container that is already in
-	// the asked state. RestartContainer always reports a change.
+	// the asked state. RestartContainer, PauseContainer and UnpauseContainer always report a change.
 	ContainerUnchanged bool
 
 	// PullLines are emitted by PullImage, in order, before it returns. PullFunc,
@@ -319,6 +322,24 @@ func (f *Fake) RestartContainer(_ context.Context, id string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func (f *Fake) PauseContainer(_ context.Context, id string) (bool, error) {
+	if err := f.containerID("PauseContainer", id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (f *Fake) UnpauseContainer(_ context.Context, id string) (bool, error) {
+	if err := f.containerID("UnpauseContainer", id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (f *Fake) InspectContainer(_ context.Context, id string) (dockerc.ContainerDetail, error) {
+	return zeroOnErr(f.ContainerDetail, f.containerID("InspectContainer", id))
 }
 
 // Provider implements dockerc.Provider. It records the profile of every For

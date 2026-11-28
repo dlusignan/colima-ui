@@ -589,3 +589,8 @@ func (f *fakeClient) PullImage(context.Context, string, func(string)) error { re
 func (f *fakeClient) StartContainer(context.Context, string) (bool, error)   { return false, nil }
 func (f *fakeClient) StopContainer(context.Context, string) (bool, error)    { return false, nil }
 func (f *fakeClient) RestartContainer(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeClient) PauseContainer(context.Context, string) (bool, error)   { return false, nil }
+func (f *fakeClient) UnpauseContainer(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeClient) InspectContainer(context.Context, string) (ContainerDetail, error) {
+	return ContainerDetail{}, nil
+}

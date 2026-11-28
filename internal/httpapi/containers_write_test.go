@@ -20,7 +20,7 @@ const (
 )
 
 type caVerb struct {
-	verb   string // start, stop, restart
+	verb   string // start, stop, restart, pause, unpause
 	method string // fake method name
 	action string
 }
@@ -29,6 +29,8 @@ var caVerbs = []caVerb{
 	{"start", "StartContainer", "docker.container.start"},
 	{"stop", "StopContainer", "docker.container.stop"},
 	{"restart", "RestartContainer", "docker.container.restart"},
+	{"pause", "PauseContainer", "docker.container.pause"},
+	{"unpause", "UnpauseContainer", "docker.container.unpause"},
 }
 
 func newCAEnv() *volEnv {
@@ -70,7 +72,7 @@ func TestContainerActionChanged(t *testing.T) {
 }
 
 func TestContainerActionUnchanged304(t *testing.T) {
-	for _, v := range caVerbs[:2] { // restart never answers 304
+	for _, v := range caVerbs[:2] { // the others never answer 304
 		e := newCAEnv()
 		e.fake.ContainerUnchanged = true
 		rec := e.do(t, "POST", caBase+caID64+"/"+v.verb, "")
@@ -269,8 +271,8 @@ func TestContainerActionMethodsAndAuth(t *testing.T) {
 	for _, m := range []string{"GET", "PUT", "DELETE", "PATCH"} {
 		wantErr(t, e.do(t, m, caBase+caID64+"/start", ""), 405, "method_not_allowed")
 	}
-	// No kill, pause, remove or other verb exists.
-	for _, verb := range []string{"kill", "pause", "unpause", "remove", "rm", "exec", "stop/", "start/extra"} {
+	// No kill, remove or other verb exists.
+	for _, verb := range []string{"kill", "remove", "rm", "exec", "stop/", "start/extra"} {
 		rec := e.do(t, "POST", caBase+caID64+"/"+verb, "")
 		if rec.Code != 404 {
 			t.Errorf("%s: %d", verb, rec.Code)

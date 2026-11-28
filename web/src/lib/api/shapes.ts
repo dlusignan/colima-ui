@@ -9,6 +9,11 @@ import type {
   ApiErrorBody,
   Container,
   ContainerActionResult,
+  ContainerDetail,
+  ContainerMount,
+  ContainerNetworkDetail,
+  ContainerRestartPolicy,
+  ContainerStateDetail,
   ContainerLogs,
   ContainerPort,
   ContainerList,
@@ -266,6 +271,47 @@ export const cachePruneAcceptedShape = {
 export const containerActionResultShape = {
   changed: 'boolean',
 } as const satisfies Record<keyof ContainerActionResult, Kind>
+
+export const containerStateDetailShape = {
+  status: 'string',
+  exitCode: 'number',
+  startedAt: 'string|null',
+  finishedAt: 'string|null',
+  health: 'string|null',
+} as const satisfies Record<keyof ContainerStateDetail, Kind>
+
+export const containerRestartPolicyShape = {
+  name: 'string',
+  maxRetries: 'number',
+} as const satisfies Record<keyof ContainerRestartPolicy, Kind>
+
+export const containerMountShape = {
+  type: 'string',
+  source: 'string',
+  destination: 'string',
+  readWrite: 'boolean',
+} as const satisfies Record<keyof ContainerMount, Kind>
+
+export const containerNetworkDetailShape = {
+  name: 'string',
+  ipAddress: 'string|null',
+} as const satisfies Record<keyof ContainerNetworkDetail, Kind>
+
+export const containerDetailShape = {
+  id: 'string',
+  fullId: 'string',
+  name: 'string',
+  image: 'string',
+  createdAt: 'string|null',
+  platform: 'string',
+  state: { shape: containerStateDetailShape },
+  restartPolicy: { shape: containerRestartPolicyShape },
+  ports: { arrayOf: containerPortShape },
+  mounts: { arrayOf: containerMountShape },
+  networks: { arrayOf: containerNetworkDetailShape },
+  memoryLimitBytes: 'number|null',
+  cpuLimit: 'number|null',
+} as const satisfies Record<keyof ContainerDetail, Kind>
 
 export const tagImageRequestShape = {
   repository: 'string',

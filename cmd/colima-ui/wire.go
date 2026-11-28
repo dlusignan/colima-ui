@@ -290,7 +290,7 @@ func (a *app) handler() http.Handler {
 	opts = append(opts, httpapi.WithVolumes(a.gate, a.containers, a.mgr, a.store))
 	opts = append(opts, httpapi.WithNetworks(a.gate, a.containers, a.mgr, a.store))
 
-	// #151 container start, stop and restart (write routes: they need the job
+	// #151, #182 container start, stop, restart, pause, unpause and inspect (write routes: they need the job
 	// manager's busy lookup and the action log)
 	opts = append(opts, httpapi.WithContainerActions(a.gate, a.containers, a.mgr, a.store))
 

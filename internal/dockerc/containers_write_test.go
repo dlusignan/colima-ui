@@ -71,6 +71,8 @@ var containerCalls = []containerCall{
 	{"start", func(c *httpClient, id string) (bool, error) { return c.StartContainer(context.Background(), id) }, "/start"},
 	{"stop", func(c *httpClient, id string) (bool, error) { return c.StopContainer(context.Background(), id) }, "/stop"},
 	{"restart", func(c *httpClient, id string) (bool, error) { return c.RestartContainer(context.Background(), id) }, "/restart"},
+	{"pause", func(c *httpClient, id string) (bool, error) { return c.PauseContainer(context.Background(), id) }, "/pause"},
+	{"unpause", func(c *httpClient, id string) (bool, error) { return c.UnpauseContainer(context.Background(), id) }, "/unpause"},
 }
 
 func TestContainerActionsRefuseHostileIDsBeforeTheSocket(t *testing.T) {
@@ -80,12 +82,7 @@ func TestContainerActionsRefuseHostileIDsBeforeTheSocket(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	c := newHTTPClient(sock)
-	hostile := []string{
-		"", "synthetic-web", "0123456789a", synthID12, synthID64[:63], synthID64 + "0", synthID64[:63] + "?x=1", synthID64[:62] + "%2f", strings.Repeat("a", 12) + "/stop", "0123456789AB", "0123456789ab/stop",
-		"../../volumes/x", "0123456789a?force=1", "0123456789a#", "0123456789%2fab", "0123456789a\n",
-		"0123456789a\x00", "0123456789a​", "0123456789a‮", "0123456789a b", "0123456789a\\",
-		synthID12 + "/../..",
-	}
+	hostile := hostileContainerIDs
 	for _, call := range containerCalls {
 		for _, id := range hostile {
 			changed, err := call.run(c, id)
@@ -157,10 +154,10 @@ func TestContainerAction304IsUnchangedForStartAndStopOnly(t *testing.T) {
 	for _, call := range containerCalls {
 		c, _, _ := recordingDocker(t, 304, "")
 		changed, err := call.run(c, synthID64)
-		if call.name == "restart" {
-			// Docker never answers 304 to a restart: it is not a success here.
+		if call.name != "start" && call.name != "stop" {
+			// Docker never answers 304 to these: it is not a success here.
 			if !errors.Is(err, ErrDaemon) || changed {
-				t.Errorf("restart 304: changed=%v err=%v", changed, err)
+				t.Errorf("%s 304: changed=%v err=%v", call.name, changed, err)
 			}
 			continue
 		}
@@ -178,4 +175,12 @@ func TestContainerActionUnreachableDocker(t *testing.T) {
 			t.Errorf("%s: changed=%v err=%v", call.name, changed, err)
 		}
 	}
+}
+
+// hostileContainerIDs are refused by every container call before any request.
+var hostileContainerIDs = []string{
+	"", "synthetic-web", "0123456789a", synthID12, synthID64[:63], synthID64 + "0", synthID64[:63] + "?x=1", synthID64[:62] + "%2f", strings.Repeat("a", 12) + "/stop", "0123456789AB", "0123456789ab/stop",
+	"../../volumes/x", "0123456789a?force=1", "0123456789a#", "0123456789%2fab", "0123456789a\n",
+	"0123456789a\x00", "0123456789a​", "0123456789a‮", "0123456789a b", "0123456789a\\",
+	synthID12 + "/../..",
 }

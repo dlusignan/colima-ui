@@ -125,11 +125,11 @@ Error codes in use:
 
 Reserved for later: `unsupported_version` (`502` or `409`, decided in the Colima versions issue #1). It is additive and no route changes if it arrives.
 
-For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container action routes (3.36) use `id` (the path parameter). Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
+For `422`, `details.fields` maps each rejected field name to a message. The volume routes (3.18 to 3.21) use `name`, `labels`, `volume` (the path parameter) and `confirm`; the network routes (3.22 to 3.25) use `name`, `subnet`, `network` (the path parameter) and `confirm`; the image routes (3.26 to 3.29) use `image` (the path parameter), `repository`, `tag` and `confirm`; the container routes (3.36 and 3.38) use `id` (the path parameter). Field names are the request body keys: `cpu`, `memoryGiB` and `diskGiB` for the config route (3.8), and `name`, `cpus`, `memoryGiB`, `diskGiB`, `rootDiskGiB`, `runtime`, `vmType`, `arch`, `mountType`, `kubernetesVersion`, `hostname`, `dns`, `dnsHosts`, `vzRosetta`, `portForwarder`, `networkMode`, `networkInterface`, `cpuType`, `mounts` and `env` for profile creation (3.17; array elements are named `dns[0]`, `dnsHosts[0].name`, `dnsHosts[0].address` and `mounts[0].path`; environment entries are named `env[0]` or `env.KEY`, see 3.17).
 
 ## 3. Routes
 
-There are 45 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 48 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -170,6 +170,9 @@ There are 45 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/containers/{id}/start` | Start a stopped container (3.36) |
 | `POST` | `/api/profiles/{name}/containers/{id}/stop` | Stop a running container with Docker's default grace period (3.36) |
 | `POST` | `/api/profiles/{name}/containers/{id}/restart` | Restart a container with Docker's default grace period (3.36) |
+| `POST` | `/api/profiles/{name}/containers/{id}/pause` | Freeze a running container (3.36) |
+| `POST` | `/api/profiles/{name}/containers/{id}/unpause` | Thaw a paused container (3.36) |
+| `GET` | `/api/profiles/{name}/containers/{id}` | Details of one container: state, limits, ports, mounts, networks; never environment, command or labels (3.38) |
 | `GET` | `/api/profiles/{name}/actions` | Recent action log entries |
 | `GET` | `/api/profiles/{name}/ssh-config` | SSH settings of a profile's VM (3.31) |
 | `GET` | `/api/profiles/{name}/kubernetes` | Whether Kubernetes is enabled in a running profile's configuration (3.33) |
@@ -466,7 +469,7 @@ Response `200`:
 - `cpuPercent` and `memoryBytes` are current usage read live from the Docker Client when the request is handled. For a container that is not running both are `0`.
 - A running VM with no containers returns `{"containers":[]}`. So does a running profile whose runtime is not Docker.
 
-This route only reads. There is no container control.
+This route only reads. Control is in 3.36 and one container's details are in 3.38.
 
 Errors:
 
@@ -684,7 +687,7 @@ Response `200`:
 7. Lines are raw container output. They can contain ANSI escape sequences, control characters and secrets, so clients must render them as plain text and never as HTML. The backend does not log or store them.
 8. The snapshot is bounded by a 15 second read budget. There is no follow mode and no streaming.
 
-This route only reads. There is no container start, stop or remove.
+This route only reads. Container control is in 3.36.
 
 Errors:
 
@@ -1420,14 +1423,14 @@ Errors:
 
 Order of checks: body shape (400), confirmation (422), then the job is submitted and the create/start check and the single-prune check happen together (409). Colima is not run before every check has passed.
 
-### 3.36 `POST /api/profiles/{name}/containers/{id}/{start|stop|restart}`
+### 3.36 `POST /api/profiles/{name}/containers/{id}/{start|stop|restart|pause|unpause}`
 
-Token: yes. Starts, stops or restarts one container. It follows the Docker write rules in 1.3 (profile, busy check, body, validation, one fixed Docker call, action log row) with these specifics.
+Token: yes. Starts, stops, restarts, pauses or unpauses one container. It follows the Docker write rules in 1.3 (profile, busy check, body, validation, one fixed Docker call, action log row) with these specifics.
 
 1. **No body.** The request carries no data. An empty body is the only accepted one: a body of any kind, `{}` included, is `400 bad_request`, and the retry is the same request.
 2. **The id.** `{id}` is the full container id: exactly 64 lowercase hex characters, the `fullId` field of 3.10. Anything else is `422 invalid_request` with `details.fields.id` before Docker is contacted: a container name, a 12 character short id (the `id` field), any other prefix, uppercase, and any character that is not `0-9a-f`. The request text is never echoed. Only a full id is accepted because Docker resolves a full id first, so a container whose name looks like an id cannot take the place of another one, and no request can be ambiguous.
-3. **The call.** `POST /containers/{id}/start`, `/stop` or `/restart` on the pinned API v1.41, with no query: stop and restart send no `t` parameter, so Docker applies the container's own stop timeout, 10 seconds unless the container sets another. The route has a 60 second budget. The client cannot change the grace period.
-4. **The answer.** Docker's `204` means it did the work and Docker's `304` means the container was already in that state (start on a running container, stop on a stopped one). Restart has no already-state, so a successful restart is always `changed: true`.
+3. **The call.** `POST /containers/{id}/start`, `/stop`, `/restart`, `/pause` or `/unpause` on the pinned API v1.41, with no query: stop and restart send no `t` parameter, so Docker applies the container's own stop timeout, 10 seconds unless the container sets another. The route has a 60 second budget. The client cannot change the grace period.
+4. **The answer.** Docker's `204` means it did the work and Docker's `304` means the container was already in that state (start on a running container, stop on a stopped one). Restart has no already-state, so a successful restart is always `changed: true`. Pause and unpause have none either: Docker answers `204`, or `409` when the container is already paused or not running (pause) or not paused (unpause), so a success is always `changed: true`.
 
 Response `200`:
 
@@ -1442,13 +1445,13 @@ Errors, on top of the shared ones of 1.3:
 | Status | `code` | When |
 | --- | --- | --- |
 | `404` | `not_found` | Docker does not know the id (`details.name` is the validated id) |
-| `409` | `conflict` | Docker refused to act on the container as it is: a paused container, one marked for removal, or a start whose resource limits no longer fit the host (Docker's `409` and `400`). The message is fixed text, `Docker refused to change this container in its current state.`; Docker's own text is dropped (`details.name` is the validated id) |
+| `409` | `conflict` | Docker refused to act on the container as it is: a paused container (start), one that is already paused or not running (pause), one that is not paused (unpause), one marked for removal, or a start whose resource limits no longer fit the host (Docker's `409` and `400`). The message is fixed text, `Docker refused to change this container in its current state.`; Docker's own text is dropped (`details.name` is the validated id) |
 | `409` | `invalid_state` | The VM is not running (`details.status`), or the profile does not use Docker (`details.runtime`) |
 | `409` | `profile_busy` | A start, stop or restart job is running on the profile (advisory, see 1.3) |
 | `422` | `invalid_request` | The id is not a container id (`details.fields.id`) |
 | `502` | `docker_unavailable` | The socket is missing or not answering, Docker answered with an error, or it did not answer in time |
 
-Docker's error text is never returned. One action log row is written per request that reaches Docker, with the action `docker.container.start`, `docker.container.stop` or `docker.container.restart`, and as `detail` the first 12 characters of the id followed by `changed=true`, `changed=false` or `changed=unknown`. The `304` case is a `success` row with `changed=false`. A `failed` row says `changed=false` when Docker refused (`404`, `409`, or the VM not running) and `changed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out), because the container may have changed. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
+Docker's error text is never returned. One action log row is written per request that reaches Docker, with the action `docker.container.start`, `.stop`, `.restart`, `.pause` or `.unpause`, and as `detail` the first 12 characters of the id followed by `changed=true`, `changed=false` or `changed=unknown`. The `304` case is a `success` row with `changed=false`. A `failed` row says `changed=false` when Docker refused (`404`, `409`, or the VM not running) and `changed=unknown` when the outcome is not known (the socket failed, Docker answered `5xx`, or the call timed out), because the container may have changed. A refused request (steps 1 to 4 of 1.3, a body, an invalid id) writes no row.
 
 ### 3.37 `GET /api/profiles/{name}/contents`
 
@@ -1475,9 +1478,48 @@ Errors:
 
 The numbers are a snapshot: the three reads are separate calls, and a delete (3.32) counts again on its own, so this answer never authorizes a delete.
 
+### 3.38 `GET /api/profiles/{name}/containers/{id}`
+
+Token: yes. Request body: none. Details of one container, for an inspect dialog. It is a read: no busy check and no action log row, so clients must fetch it once when the dialog opens and must not poll it. `{id}` follows the rule of 3.36: the full 64 lowercase hex characters, else `422 invalid_request` with `details.fields.id` before Docker is contacted. It makes one Docker call, `GET /containers/{id}/json`, with the 5 second read budget and an 8 MiB cap on Docker's answer.
+
+The answer is an allowlist. Only the fields below are decoded from Docker's reply. The environment (`Config.Env`), the command and entrypoint (`Config.Cmd`, `Config.Entrypoint`, `Path`, `Args`), the labels, the state error text, health check output, log and hosts file paths and Docker's raw JSON are never read or returned, because they often hold secrets or host paths. Free text that is returned (image reference, mount paths, names) is dropped when it is not plain: control and format characters, invalid UTF-8 or an over-long value.
+
+Response `200`:
+
+```json
+{
+  "id": "0123456789ab",
+  "fullId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "name": "web",
+  "image": "nginx:1.27",
+  "createdAt": "2026-01-02T03:04:05Z",
+  "platform": "linux",
+  "state": { "status": "running", "exitCode": 0, "startedAt": "2026-01-02T03:04:06Z", "finishedAt": null, "health": "healthy" },
+  "restartPolicy": { "name": "on-failure", "maxRetries": 3 },
+  "ports": [
+    { "containerPort": 80, "protocol": "tcp", "hostIp": null, "hostPort": null },
+    { "containerPort": 443, "protocol": "tcp", "hostIp": "0.0.0.0", "hostPort": 8443 }
+  ],
+  "mounts": [
+    { "type": "volume", "source": "data", "destination": "/var/lib/data", "readWrite": true },
+    { "type": "bind", "source": "/srv/site", "destination": "/usr/share/nginx/html", "readWrite": false }
+  ],
+  "networks": [ { "name": "bridge", "ipAddress": "172.17.0.2" } ],
+  "memoryLimitBytes": 268435456,
+  "cpuLimit": 1.5
+}
+```
+
+1. `name` is the container name without the leading slash, or the 12 character id when Docker's name is not a plain name. `image` is the reference the container was created from, `""` when it is not a valid reference.
+2. `state.status` is Docker's state word (`running`, `paused`, `exited`, ...); `startedAt` and `finishedAt` are `null` when Docker has no time (never started, still running). `health` is `null` when the container has no health check.
+3. `ports` has the shape and order of 3.10. `mounts` are sorted by destination and capped at 100; `source` is the host path of a bind mount, the volume name of a volume mount (never the engine's own path) and `""` otherwise. `networks` are sorted by name and capped at 50; `ipAddress` is `null` when there is none.
+4. `memoryLimitBytes` and `cpuLimit` (CPUs, from Docker's `NanoCpus`) are `null` when no limit is set. `platform` is `""` when unknown.
+
+Errors, on top of the shared ones of 1.3: `404` `not_found` (Docker does not know the id; `details.name` is the validated id), `409` `invalid_state` (the VM is not running, or the profile does not use Docker), `422` `invalid_request` (the id is not a container id), `502` `docker_unavailable` (the socket is missing or not answering, Docker answered with an error or an unreadable or oversized body, or it answered for another id). Docker's error text is never returned.
+
 ## 4. Routes that do not exist
 
-By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop and restart (3.36), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
+By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause and unpause (3.36), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. Images can be tagged, inspected, removed, pruned (3.26 to 3.29) and pulled by tag or digest from public registries (3.30), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
 
 ## 5. Event stream
 

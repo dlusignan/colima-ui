@@ -272,6 +272,51 @@ export interface ContainerActionResult {
   changed: boolean
 }
 
+export interface ContainerStateDetail {
+  status: string
+  exitCode: number
+  startedAt: string | null
+  finishedAt: string | null
+  health: string | null
+}
+
+export interface ContainerRestartPolicy {
+  name: string
+  maxRetries: number
+}
+
+export interface ContainerMount {
+  type: string
+  source: string
+  destination: string
+  readWrite: boolean
+}
+
+export interface ContainerNetworkDetail {
+  name: string
+  ipAddress: string | null
+}
+
+/**
+ * The 200 answer of `GET /api/profiles/{name}/containers/{id}` (docs/api.md
+ * 3.38): an allowlist with no environment, command, entrypoint or labels.
+ */
+export interface ContainerDetail {
+  id: string
+  fullId: string
+  name: string
+  image: string
+  createdAt: string | null
+  platform: string
+  state: ContainerStateDetail
+  restartPolicy: ContainerRestartPolicy
+  ports: ContainerPort[]
+  mounts: ContainerMount[]
+  networks: ContainerNetworkDetail[]
+  memoryLimitBytes: number | null
+  cpuLimit: number | null
+}
+
 /** Body of `POST /api/profiles/{name}/images/{image}/tag`. Both fields are required. */
 export interface TagImageRequest {
   /** No tag, no digest; a registry host and path are allowed (docs/api.md 3.26). */

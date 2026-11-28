@@ -68,3 +68,16 @@ func (c *httpClient) StopContainer(ctx context.Context, id string) (bool, error)
 func (c *httpClient) RestartContainer(ctx context.Context, id string) (bool, error) {
 	return c.containerAction(ctx, id, "/restart", false)
 }
+
+// PauseContainer freezes a running container. Docker answers 204; a container
+// that is already paused or not running is a 409, so it is an ErrConflict
+// (there is no 304 here, so a success is always a change).
+func (c *httpClient) PauseContainer(ctx context.Context, id string) (bool, error) {
+	return c.containerAction(ctx, id, "/pause", false)
+}
+
+// UnpauseContainer thaws a paused container. A container that is not paused
+// gives Docker's 409, so an ErrConflict.
+func (c *httpClient) UnpauseContainer(ctx context.Context, id string) (bool, error) {
+	return c.containerAction(ctx, id, "/unpause", false)
+}

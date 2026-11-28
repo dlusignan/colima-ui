@@ -510,3 +510,8 @@ func (d *fakeDocker) PullImage(context.Context, string, func(string)) error { re
 func (d *fakeDocker) StartContainer(context.Context, string) (bool, error)   { return false, nil }
 func (d *fakeDocker) StopContainer(context.Context, string) (bool, error)    { return false, nil }
 func (d *fakeDocker) RestartContainer(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeDocker) PauseContainer(context.Context, string) (bool, error)   { return false, nil }
+func (f *fakeDocker) UnpauseContainer(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeDocker) InspectContainer(context.Context, string) (dockerc.ContainerDetail, error) {
+	return dockerc.ContainerDetail{}, nil
+}

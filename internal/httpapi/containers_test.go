@@ -385,6 +385,11 @@ func (f *fakeDockerClient) StopContainer(context.Context, string) (bool, error) 
 func (f *fakeDockerClient) RestartContainer(context.Context, string) (bool, error) {
 	return false, nil
 }
+func (f *fakeDockerClient) PauseContainer(context.Context, string) (bool, error)   { return false, nil }
+func (f *fakeDockerClient) UnpauseContainer(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeDockerClient) InspectContainer(context.Context, string) (dockerc.ContainerDetail, error) {
+	return dockerc.ContainerDetail{}, nil
+}
 
 func TestContainersCarryTheFullID(t *testing.T) {
 	full := strings.Repeat("ab", 32)
