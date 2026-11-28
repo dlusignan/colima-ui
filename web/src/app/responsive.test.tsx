@@ -81,18 +81,35 @@ describe('responsive layout', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    const header = (name: string) => screen.findByRole('columnheader', { name, hidden: true })
-    expect((await header('Created')).className).toContain('hidden lg:table-cell')
-    expect((await header('Ports')).className).toContain('hidden md:table-cell')
-    expect((await header('CPU')).className).toContain('hidden sm:table-cell')
-    expect((await header('Memory')).className).toContain('hidden sm:table-cell')
-    for (const name of ['Name', 'Image', 'Status', 'Logs', 'Actions']) {
-      expect((await header(name)).className).not.toContain('hidden')
+    const header = async (name: string) => {
+      const all = await screen.findAllByRole('columnheader', { name, hidden: true })
+      expect(all).toHaveLength(2)
+      return all
     }
+    const hiddenBy = async (name: string, cls: string) => {
+      for (const h of await header(name)) expect(h.className).toContain(cls)
+    }
+    await hiddenBy('Created', 'hidden lg:table-cell')
+    await hiddenBy('Ports', 'hidden md:table-cell')
+    await hiddenBy('CPU', 'hidden sm:table-cell')
+    await hiddenBy('Memory', 'hidden sm:table-cell')
+    for (const name of ['Name', 'Image', 'Status', 'Logs', 'Actions']) {
+      for (const h of await header(name)) expect(h.className).not.toContain('hidden')
+    }
+    // Both tables draw the same fixed column layout, hidden columns included.
+    const layouts = screen.getAllByRole('table', { hidden: true }).map((t) => {
+      expect(t.className).toContain('table-fixed')
+      return Array.from(t.querySelectorAll('col')).map((c) => c.className)
+    })
+    expect(layouts).toHaveLength(2)
+    expect(layouts[0]).toHaveLength(9)
+    expect(layouts[0]).toEqual(layouts[1])
+    expect(layouts[0][3]).toContain('hidden md:table-column')
+    expect(layouts[0][4]).toContain('hidden lg:table-column')
     const row = await screen.findByRole('rowheader', { name: 'synthetic-application-main-api-1' })
     expect(row.className).toContain('break-words')
     expect(row.getAttribute('title')).toBe('synthetic-application-main-api-1')
-    expect(screen.getByRole('region', { name: 'Containers table' }).className).toContain('overflow-x-auto')
+    expect(screen.getByRole('region', { name: 'Running containers table' }).className).toContain('overflow-x-auto')
   })
 
   it('keeps a side gutter on phone-width dialogs', () => {

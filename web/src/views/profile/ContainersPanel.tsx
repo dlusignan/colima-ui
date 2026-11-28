@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api/client'
 import { ContainerActions } from './ContainerActions'
 import { useContainerActionRunner } from './useContainerActionRunner'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { RemoveStoppedButton } from './RemoveStoppedButton'
 import { useRemoveStopped } from './useRemoveStopped'
 import { ContainerInspectDialog } from './ContainerInspectDialog'
@@ -20,17 +20,21 @@ const dotClass = {
   other: 'bg-muted-foreground',
 }
 
-/** Column label and the classes that hide it on narrow screens (Created first, CPU and Memory last). */
+/**
+ * The one column layout both tables draw: label, the classes that hide the header and cells on narrow screens
+ * (Created first, CPU and Memory last) and the column width. The widths feed a shared colgroup under
+ * table-layout fixed, so the columns of the Running and Stopped tables line up.
+ */
 const COLUMNS = [
-  ['Name', ''],
-  ['Image', ''],
-  ['Status', ''],
-  ['Ports', 'hidden md:table-cell'],
-  ['Created', 'hidden lg:table-cell'],
-  ['CPU', 'hidden sm:table-cell'],
-  ['Memory', 'hidden sm:table-cell'],
-  ['Logs', ''],
-  ['Actions', ''],
+  { label: 'Name', hide: '', col: 'w-[17%]' },
+  { label: 'Image', hide: '', col: 'w-[17%]' },
+  { label: 'Status', hide: '', col: 'w-[15%]' },
+  { label: 'Ports', hide: 'hidden md:table-cell', col: 'hidden md:table-column w-[12%]' },
+  { label: 'Created', hide: 'hidden lg:table-cell', col: 'hidden lg:table-column w-[8%]' },
+  { label: 'CPU', hide: 'hidden sm:table-cell', col: 'hidden sm:table-column w-[6%]' },
+  { label: 'Memory', hide: 'hidden sm:table-cell', col: 'hidden sm:table-column w-[8%]' },
+  { label: 'Logs', hide: '', col: 'w-[7%]' },
+  { label: 'Actions', hide: '', col: 'w-[15%]' },
 ] as const
 
 /** Running and paused containers still hold memory, so both count as Running. */
@@ -41,10 +45,7 @@ function splitGroups(list: Container[]) {
     const h = containerHealth(c.status, c.state)
     ;(h === 'running' || h === 'paused' ? live : stopped).push(c)
   }
-  return [
-    { label: 'Running', items: live },
-    { label: 'Stopped', items: stopped },
-  ].filter((g) => g.items.length > 0)
+  return { live, stopped }
 }
 
 /** One port line; a published TCP host port links to localhost in a new tab, an exposed-only port stays text. */
@@ -68,6 +69,65 @@ function errorText(error: unknown): string {
     if (error.status === 0) return 'Could not reach the server.'
   }
   return 'Containers could not be loaded.'
+}
+
+/** One titled table of the Containers section. Both groups share COLUMNS, so their columns line up. */
+function ContainerGroup({
+  label,
+  items,
+  profileName,
+  renderRow,
+  headingAction,
+}: {
+  label: 'Running' | 'Stopped'
+  items: Container[]
+  profileName: string
+  renderRow: (c: Container) => ReactNode
+  headingAction?: ReactNode
+}) {
+  const id = `containers-${label.toLowerCase()}-heading`
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-start gap-3">
+        <h4 id={id} className="py-0.5 text-sm font-semibold text-muted-foreground">
+          {label} ({items.length})
+        </h4>
+        {headingAction}
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-border" tabIndex={0} role="region" aria-label={`${label} containers table`}>
+        <table className="w-full min-w-[40rem] table-fixed text-sm">
+          <caption className="sr-only">
+            {label} containers in {profileName}
+          </caption>
+          <colgroup>
+            {COLUMNS.map((c) => (
+              <col key={c.label} className={c.col} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr className="border-b border-border text-left text-xs text-muted-foreground">
+              {COLUMNS.map((c) => (
+                <th key={c.label} scope="col" className={`px-3 py-2 font-medium ${c.hide}`}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
+              <tr>
+                <td colSpan={COLUMNS.length} className="px-3 py-3 text-muted-foreground">
+                  No {label.toLowerCase()} containers.
+                </td>
+              </tr>
+            ) : (
+              items.map(renderRow)
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
 }
 
 /** Containers of a running VM. Nothing is requested while the VM is not running. */
@@ -96,6 +156,56 @@ export function ContainersPanel({
         ? 'Removing the stopped containers.'
         : undefined
 
+  const renderRow = (c: Container) => {
+    const health = containerHealth(c.status, c.state)
+    const ports = formatPorts(c.ports)
+    const created = new Date(c.createdAt)
+    return (
+      <tr key={c.id} className="border-b border-border last:border-0 align-top">
+        <th scope="row" title={c.name} className="px-3 py-2 text-left font-mono font-medium break-words">
+          {c.name}
+        </th>
+        <td title={c.image} className="px-3 py-2 font-mono break-all">{c.image}</td>
+        <td
+          title={`Ports: ${ports.length === 0 ? 'None' : ports.join(', ')}. Created: ${Number.isNaN(created.getTime()) ? 'unknown' : created.toLocaleString()}`}
+          className="px-3 py-2"
+        >
+          <span aria-hidden="true" className={`mr-2 inline-block size-2 rounded-full ${dotClass[health]}`} />
+          {c.status || c.state}
+          {health === 'paused' && <span className="ml-2 font-medium text-muted-foreground">(paused)</span>}
+          {health === 'crashed' && <span className="ml-2 font-medium text-destructive">(crashed)</span>}
+        </td>
+        <td className="hidden px-3 py-2 font-mono break-words md:table-cell">
+          {ports.length === 0 ? (
+            <span className="font-sans">None</span>
+          ) : (
+            ports.map((p) => <PortLabel key={p} label={p} ports={c.ports} />)
+          )}
+        </td>
+        <td className="hidden px-3 py-2 lg:table-cell">
+          <span title={Number.isNaN(created.getTime()) ? undefined : created.toLocaleString()}>
+            {formatRelativeTime(c.createdAt)}
+          </span>
+        </td>
+        <td className="hidden px-3 py-2 font-mono sm:table-cell">{c.cpuPercent.toFixed(1)}%</td>
+        <td className="hidden px-3 py-2 font-mono sm:table-cell">{formatBytes(c.memoryBytes)}</td>
+        <td className="px-3 py-2">
+          <ContainerLogsDialog profile={profile.name} container={c} />
+        </td>
+        <td className="px-3 py-2">
+          <ContainerActions
+            name={c.name}
+            fullId={c.fullId}
+            health={health}
+            runner={runner}
+            disabledReason={actionsOff}
+            onInspect={setInspecting}
+          />
+        </td>
+      </tr>
+    )
+  }
+
   let body
   if (!running) {
     body = <p className={note}>Start the profile to see its containers.</p>
@@ -116,95 +226,26 @@ export function ContainersPanel({
       </p>
     )
   } else {
+    const { live, stopped } = splitGroups(list)
+    const stoppedReason = unavailable
+      ? 'Colima is unavailable.'
+      : busy
+        ? 'A profile job is running.'
+        : runner.pending
+          ? 'Another container action is running.'
+          : undefined
     body = (
-      <div className="overflow-x-auto rounded-lg border border-border" tabIndex={0} role="region" aria-label="Containers table">
-        <table className="w-full text-sm">
-          <caption className="sr-only">Containers in {profile.name}</caption>
-          <thead>
-            <tr className="border-b border-border text-left text-xs text-muted-foreground">
-              {COLUMNS.map(([c, hide]) => (
-                <th key={c} scope="col" className={`px-3 py-2 font-medium ${hide}`}>
-                  {c}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {splitGroups(list).map((g) => (
-          <tbody key={g.label}>
-            <tr className="border-b border-border bg-muted/40">
-              <th
-                colSpan={COLUMNS.length}
-                scope="colgroup"
-                className="px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground"
-              >
-                <span className="flex flex-wrap items-start gap-3">
-                  <span className="py-0.5">
-                    {g.label} ({g.items.length})
-                  </span>
-                  {g.label === 'Stopped' && (
-                    <RemoveStoppedButton
-                      stopped={g.items}
-                      remove={removeStopped}
-                      disabledReason={
-                        unavailable ? 'Colima is unavailable.' : busy ? 'A profile job is running.' : runner.pending ? 'Another container action is running.' : undefined
-                      }
-                    />
-                  )}
-                </span>
-              </th>
-            </tr>
-            {g.items.map((c) => {
-              const health = containerHealth(c.status, c.state)
-              const ports = formatPorts(c.ports)
-              const created = new Date(c.createdAt)
-              return (
-                <tr key={c.id} className="border-b border-border last:border-0 align-top">
-                  <th scope="row" title={c.name} className="px-3 py-2 text-left font-mono font-medium break-words">
-                    {c.name}
-                  </th>
-                  <td title={c.image} className="px-3 py-2 font-mono break-all">{c.image}</td>
-                  <td
-                    title={`Ports: ${ports.length === 0 ? 'None' : ports.join(', ')}. Created: ${Number.isNaN(created.getTime()) ? 'unknown' : created.toLocaleString()}`}
-                    className="px-3 py-2"
-                  >
-                    <span aria-hidden="true" className={`mr-2 inline-block size-2 rounded-full ${dotClass[health]}`} />
-                    {c.status || c.state}
-                    {health === 'paused' && <span className="ml-2 font-medium text-muted-foreground">(paused)</span>}
-                    {health === 'crashed' && <span className="ml-2 font-medium text-destructive">(crashed)</span>}
-                  </td>
-                  <td className="hidden px-3 py-2 font-mono break-words md:table-cell">
-                    {ports.length === 0 ? (
-                      <span className="font-sans">None</span>
-                    ) : (
-                      ports.map((p) => <PortLabel key={p} label={p} ports={c.ports} />)
-                    )}
-                  </td>
-                  <td className="hidden px-3 py-2 lg:table-cell">
-                    <span title={Number.isNaN(created.getTime()) ? undefined : created.toLocaleString()}>
-                      {formatRelativeTime(c.createdAt)}
-                    </span>
-                  </td>
-                  <td className="hidden px-3 py-2 font-mono sm:table-cell">{c.cpuPercent.toFixed(1)}%</td>
-                  <td className="hidden px-3 py-2 font-mono sm:table-cell">{formatBytes(c.memoryBytes)}</td>
-                  <td className="px-3 py-2">
-                    <ContainerLogsDialog profile={profile.name} container={c} />
-                  </td>
-                  <td className="px-3 py-2">
-                    <ContainerActions
-                      name={c.name}
-                      fullId={c.fullId}
-                      health={health}
-                      runner={runner}
-                      disabledReason={actionsOff}
-                      onInspect={setInspecting}
-                    />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-          ))}
-        </table>
+      <div className="flex flex-col gap-4">
+        <ContainerGroup label="Running" items={live} renderRow={renderRow} profileName={profile.name} />
+        <ContainerGroup
+          label="Stopped"
+          items={stopped}
+          renderRow={renderRow}
+          profileName={profile.name}
+          headingAction={
+            stopped.length > 0 && <RemoveStoppedButton stopped={stopped} remove={removeStopped} disabledReason={stoppedReason} />
+          }
+        />
       </div>
     )
   }

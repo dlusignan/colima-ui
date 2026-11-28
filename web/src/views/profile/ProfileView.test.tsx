@@ -56,7 +56,7 @@ describe('page', () => {
     expect(within(dl).getByText('60 GiB')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Edit configuration' })).toHaveAttribute('href', '/profiles/dev/config')
     expect(screen.getByRole('link', { name: 'Capacity' })).toHaveAttribute('href', '/profiles/dev/capacity')
-    const table = await screen.findByRole('table', { name: 'Containers in dev' })
+    const table = await screen.findByRole('table', { name: 'Running containers in dev' })
     expect(within(table).getByRole('rowheader', { name: 'synthetic-web' })).toBeInTheDocument()
     expect(within(table).getByText('1.3%')).toBeInTheDocument()
     expect(containers).toHaveBeenCalledWith('dev', expect.anything())
@@ -209,9 +209,10 @@ describe('containers table details', () => {
   it('shows status text, ports and created time, and marks a crash in text', async () => {
     const { containers, container: root } = setup([running])
     containers.mockResolvedValue({ containers: fixtures })
-    const table = await screen.findByRole('table', { name: 'Containers in dev' })
+    await screen.findByRole('table', { name: 'Running containers in dev' })
+    const table = screen.getByRole('region', { name: 'Containers' })
     for (const h of ['Status', 'Ports', 'Created']) {
-      expect(within(table).getByRole('columnheader', { name: h })).toHaveAttribute('scope', 'col')
+      for (const el of within(table).getAllByRole('columnheader', { name: h })) expect(el).toHaveAttribute('scope', 'col')
     }
     const up = within(table).getByRole('row', { name: /synthetic-up/ })
     expect(within(up).getByText('Up 2 hours')).toBeInTheDocument()
