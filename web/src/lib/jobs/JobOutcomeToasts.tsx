@@ -30,6 +30,16 @@ function outcomeTitle(event: JobFinishedEvent, action: string | undefined): stri
 }
 
 /**
+ * The per-step result lines of a Docker clean-up (`Stopped containers: removed
+ * 2 containers.`, `Unused networks: failed. ...`) and its closing line. The
+ * progress lines (they end with an ellipsis) are left out.
+ */
+function cleanupSummary(output: ReadonlyArray<{ line: string }>): string | undefined {
+  const lines = output.map((o) => o.line).filter((l) => l !== '' && !l.endsWith('...'))
+  return lines.length > 0 ? lines.join(' ') : undefined
+}
+
+/**
  * Shows one toast per finished job, whatever page is open. Renders nothing.
  * `job.finished` carries no action name, so the job is read once from
  * `GET /api/jobs/{id}`. Only events received after mount count, so a reload
@@ -48,8 +58,11 @@ export function JobOutcomeToasts(): null {
     const path = event.profile ? logPath(event.profile, event.jobId) : null
     void (async () => {
       let action: string | undefined
+      let description: string | undefined
       try {
-        action = (await api.getJob(event.jobId)).action
+        const job = await api.getJob(event.jobId)
+        action = job.action
+        if (action === 'docker-cleanup') description = cleanupSummary(job.output)
       } catch {
         // Show the outcome without the action rather than nothing.
       }
@@ -58,6 +71,7 @@ export function JobOutcomeToasts(): null {
       show({
         title: outcomeTitle(event, action),
         key: event.jobId,
+        ...(description && { description }),
         ...(path && { action: { label: 'View log', href: path, onClick: () => navigate(path) } }),
       })
     })()

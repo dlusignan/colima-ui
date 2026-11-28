@@ -19,6 +19,7 @@ export const queryKeys = {
   contents: (name: string) => ['profiles', name, 'contents'] as const,
   kubernetes: (name: string) => ['profiles', name, 'kubernetes'] as const,
   engine: (name: string) => ['profiles', name, 'engine'] as const,
+  usage: (name: string) => ['profiles', name, 'usage'] as const,
   images: (name: string) => ['profiles', name, 'images'] as const,
   image: (name: string, image: string) => ['profiles', name, 'images', image] as const,
   volumes: (name: string) => ['profiles', name, 'volumes'] as const,

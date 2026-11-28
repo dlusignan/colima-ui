@@ -45,6 +45,8 @@ const engine: EngineInfo = {
 function setup(profile: Profile = profileFixture({ name: 'dev', status: 'running' })) {
   vi.spyOn(api, 'listProfiles').mockResolvedValue({ profiles: [profile] })
   vi.spyOn(api, 'getEngine').mockResolvedValue(engine)
+  const zero = { totalBytes: 0, reclaimableBytes: 0, count: 0 }
+  vi.spyOn(api, 'getDockerUsage').mockResolvedValue({ images: zero, containers: zero, volumes: zero, buildCache: zero })
   const getImages = vi.spyOn(api, 'getImages').mockResolvedValue({ images })
   const getVolumes = vi.spyOn(api, 'getVolumes').mockResolvedValue({ volumes })
   const getNetworks = vi.spyOn(api, 'getNetworks').mockResolvedValue({ networks })
@@ -129,13 +131,14 @@ describe('volumes section', () => {
     await expectNoA11yViolations(container)
   })
 
-  it('has a heading outline of Docker, Overview, Images, Volumes, Networks', async () => {
+  it('has a heading outline of Docker, Overview, Disk usage, Images, Volumes, Networks', async () => {
     setup()
     await screen.findByRole('table', { name: 'Networks in dev' })
     expect(screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent])).toEqual([
       ['H2', 'Docker: dev'],
       ['H3', 'Overview'],
       ['H4', 'Disk usage'],
+      ['H3', 'Disk usage'],
       ['H3', 'Images'],
       ['H3', 'Volumes'],
       ['H3', 'Networks'],

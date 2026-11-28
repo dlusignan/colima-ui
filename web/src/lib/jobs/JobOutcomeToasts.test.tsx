@@ -93,6 +93,25 @@ describe('JobOutcomeToasts', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('default: docker clean-up succeeded')
   })
 
+  it('lists the per-step results of a Docker clean-up and leaves out progress lines', async () => {
+    const lines = [
+      'Removing stopped containers...',
+      'Stopped containers: removed 2 containers, reclaimed 4096 bytes.',
+      'Removing unused networks...',
+      'Unused networks: failed. Docker is not reachable.',
+      'Clean-up finished with errors. Failed: networks.',
+    ]
+    vi.spyOn(api, 'getJob').mockResolvedValue(
+      jobFixture({ id: 'j_d2', action: 'docker-cleanup', output: lines.map((line, i) => ({ seq: i, line })) }),
+    )
+    const { stream } = setup()
+    await emit(stream, finished({ jobId: 'j_d2', state: 'failed', exitCode: 1 }))
+    const toast = await screen.findByRole('alert')
+    expect(toast).toHaveTextContent('Stopped containers: removed 2 containers, reclaimed 4096 bytes.')
+    expect(toast).toHaveTextContent('Unused networks: failed.')
+    expect(toast).not.toHaveTextContent('Removing stopped containers')
+  })
+
   it('names a Compose project job in plain words', async () => {
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_pr', action: 'compose-restart' }))
     const { stream } = setup()

@@ -37,6 +37,8 @@ function setup(profile: Profile = profileFixture({ name: 'dev', status: 'running
   vi.spyOn(api, 'getImages').mockResolvedValue({ images: [] })
   vi.spyOn(api, 'getVolumes').mockResolvedValue({ volumes: [] })
   vi.spyOn(api, 'getNetworks').mockResolvedValue({ networks: [] })
+  const zero = { totalBytes: 0, reclaimableBytes: 0, count: 0 }
+  vi.spyOn(api, 'getDockerUsage').mockResolvedValue({ images: zero, containers: zero, volumes: zero, buildCache: zero })
   const getEngine = vi.spyOn(api, 'getEngine').mockResolvedValue(engine)
   const view = render(
     <QueryClientProvider client={createTestClient()}>
