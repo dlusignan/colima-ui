@@ -1671,16 +1671,16 @@ Timestamps and `state` values use the same formats as the REST routes.
 1. `type` is `container`, `image`, `volume` or `network`.
 2. `action` is one of an allowlist per type, and an event with any other action is dropped by the server. Container: `create`, `start`, `die`, `stop`, `kill`, `oom`, `pause`, `unpause`, `destroy`, `health_status` (without the health value). Image: `pull`, `delete`, `tag`, `untag`. Volume: `create`, `destroy`. Network: `create`, `destroy`, `connect`, `disconnect`.
 3. `id` (the full 64 hex id) and `name` (plain text) appear for a container event only, and `name` is left out when Docker sent none or one that is not a valid name. `exitCode` (0 to 255) appears for a container `die` that has a numeric one. Image, volume and network events carry neither id nor name. No attribute, label, environment value or image name is ever sent.
-4. The same `type`, `action` and `id` is sent at most once per 250 ms for a profile; a repeat inside that window is dropped.
-5. Events from before the stream connected are not replayed, and events of a profile that is stopped are not sent.
+4. Repeats are merged only for the noisy kinds. `health_status`, and every image, volume and network event, are sent at most once per 250 ms for the same type, action and object (the engine's object id is used on the server to tell two images or volumes apart and is never sent). The container state transitions (`create`, `start`, `die`, `stop`, `kill`, `oom`, `pause`, `unpause`, `destroy`) are never merged, so the last message of a container always shows what really happened last.
+5. Events from before the stream opened are not replayed, and events of a profile that is stopped are not sent.
 
-**`docker.events_dropped`**: some `docker.event` messages of the profile were lost, either because the server's queue for the profile overflowed (the oldest events are dropped) or because the engine stream was down and came back. Refresh every Docker list of that profile.
+**`docker.events_dropped`**: some `docker.event` messages of the profile may be missing, so refetch every Docker list of that profile (containers, images, volumes and networks). The server sends it in these cases: 1. every time its event stream for the profile opens, the first time too, because events between the VM start (or the last connection) and the open are not replayed; 2. when the server re-opens a healthy stream on its 5 minute schedule (this guards against a silent half-open socket); 3. after the stream was lost and came back; 4. when the server's queue of 256 events for the profile overflowed and dropped the oldest. It is always sent before the `docker.event` messages that were queued with it, so a client never reads a later event before it learns that an earlier one may have been lost. The UI must refetch when it arrives.
 
 ```json
 { "profile": "default" }
 ```
 
-Both events are scoped by `profile` like the others, so a `?profile=` filter works, and they pass a `job` filter. If the engine's events are unavailable the rest of the API keeps working and the events resume by themselves when the engine is back.
+Both events are scoped by `profile` like the others, so a `?profile=` filter works, and they pass a `job` filter. If the engine's events are unavailable (a stopped VM is not an outage) the rest of the API keeps working and the events resume by themselves when the engine is back, with a `docker.events_dropped` first.
 
 The `profile` field appears on every event so one connection can serve all views. Clients ignore event types they do not know.
 

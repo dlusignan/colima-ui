@@ -42,14 +42,14 @@ func collectEvents(t *testing.T, sock string) ([]Event, error) {
 	var out []Event
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := newHTTPClient(sock).StreamEvents(ctx, time.Unix(1700000000, 5), func(e Event) { out = append(out, e) }, nil)
+	err := newHTTPClient(sock).StreamEvents(ctx, func(e Event) { out = append(out, e) }, nil)
 	return out, err
 }
 
 func TestStreamEventsRequestShape(t *testing.T) {
 	sock, req := streamOf(t)
 	opened := 0
-	err := newHTTPClient(sock).StreamEvents(context.Background(), time.Unix(1700000000, 123), func(Event) {}, func() { opened++ })
+	err := newHTTPClient(sock).StreamEvents(context.Background(), func(Event) {}, func() { opened++ })
 	if err != nil {
 		t.Fatalf("clean end = %v, want nil", err)
 	}
@@ -58,7 +58,8 @@ func TestStreamEventsRequestShape(t *testing.T) {
 		t.Fatalf("request = %s %s, opened %d", r.Method, r.URL.Path, opened)
 	}
 	q := r.URL.Query()
-	if len(q) != 2 || q.Get("since") != "1700000000.000000123" {
+	// No since: Docker then sends only new events, so nothing is replayed.
+	if len(q) != 1 {
 		t.Fatalf("query = %v", q)
 	}
 	var f map[string][]string
@@ -109,7 +110,11 @@ func TestStreamEventsDecodesMinimalEvents(t *testing.T) {
 			t.Fatalf("event %d = %+v, want %+v", i, g, w)
 		}
 	}
-	// Nothing hostile survives anywhere in the result.
+	// Nothing hostile survives anywhere in the result (Ref, the object id used
+	// only to tell objects apart, is checked in its own test).
+	for i := range got {
+		got[i].Ref = ""
+	}
 	all, _ := json.Marshal(got)
 	for _, bad := range []string{"secret", "hush", "TOKEN", "sha256", "net1", "vol1", "rm"} {
 		if strings.Contains(string(all), bad) {
@@ -175,7 +180,7 @@ func TestStreamEventsStatusErrorKeepsNoText(t *testing.T) {
 		http.Error(w, `{"message":"/var/run/secret.sock exploded"}`, http.StatusInternalServerError)
 	}))
 	opened := false
-	err := newHTTPClient(sock).StreamEvents(context.Background(), time.Now(), func(Event) {}, func() { opened = true })
+	err := newHTTPClient(sock).StreamEvents(context.Background(), func(Event) {}, func() { opened = true })
 	if !errors.Is(err, ErrDockerUnavailable) || opened {
 		t.Fatalf("err = %v, opened %v", err, opened)
 	}
@@ -185,7 +190,7 @@ func TestStreamEventsStatusErrorKeepsNoText(t *testing.T) {
 }
 
 func TestStreamEventsUnreachableSocket(t *testing.T) {
-	err := newHTTPClient("/nonexistent/synthetic.sock").StreamEvents(context.Background(), time.Now(), func(Event) {}, nil)
+	err := newHTTPClient("/nonexistent/synthetic.sock").StreamEvents(context.Background(), func(Event) {}, nil)
 	if !errors.Is(err, ErrDockerUnavailable) || strings.Contains(err.Error(), "synthetic.sock") {
 		t.Fatalf("err = %v", err)
 	}
@@ -201,7 +206,7 @@ func TestStreamEventsCancelStopsAnOpenStream(t *testing.T) {
 	opened := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- newHTTPClient(sock).StreamEvents(ctx, time.Now(), func(Event) {}, func() { close(opened) })
+		done <- newHTTPClient(sock).StreamEvents(ctx, func(Event) {}, func() { close(opened) })
 	}()
 	select {
 	case <-opened:
@@ -230,7 +235,7 @@ func TestStreamEventsStalledHeadersTimeOut(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	c := newHTTPClient(sock)
 	c.listTimeout = 50 * time.Millisecond
-	err := c.StreamEvents(context.Background(), time.Now(), func(Event) {}, nil)
+	err := c.StreamEvents(context.Background(), func(Event) {}, nil)
 	if !errors.Is(err, ErrDockerUnavailable) {
 		t.Fatalf("err = %v, want ErrDockerUnavailable", err)
 	}
@@ -248,5 +253,71 @@ func TestStreamEventsLongLineMemoryStaysBounded(t *testing.T) {
 	got, err := collectEvents(t, sock)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, err %v", got, err)
+	}
+}
+
+// lineOfLength is a valid event line of exactly n bytes (without the newline).
+func lineOfLength(n int) string {
+	base := evLine("container", "start", evID1, `"name":"synthetic-web","pad":""`)
+	return strings.Replace(base, `"pad":""`, `"pad":"`+strings.Repeat("p", n-len(base))+`"`, 1)
+}
+
+func TestStreamEventsLineCapBoundary(t *testing.T) {
+	exact, over := lineOfLength(maxEventLine), lineOfLength(maxEventLine+1)
+	if len(exact) != maxEventLine || len(over) != maxEventLine+1 {
+		t.Fatalf("lengths %d %d", len(exact), len(over))
+	}
+	ok := evLine("container", "start", evID2, `"name":"synthetic-ok"`)
+	sock, _ := streamOf(t, exact, over, ok)
+	got, err := collectEvents(t, sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exactly at the cap is decoded, one over is skipped, the next line is fine.
+	if len(got) != 2 || got[0].ID != evID1 || got[1].ID != evID2 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestStreamEventsCapBoundaryWithCRLF(t *testing.T) {
+	sock := startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(lineOfLength(maxEventLine) + "\r\n"))
+	}))
+	got, err := collectEvents(t, sock)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %v, err %v", got, err)
+	}
+}
+
+func TestStreamEventsFinalUnterminatedLine(t *testing.T) {
+	sock := startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(evLine("container", "start", evID1, ``) + "\n" + evLine("container", "stop", evID1, ``))) // no final newline
+	}))
+	got, err := collectEvents(t, sock)
+	if err != nil || len(got) != 2 || got[1].Action != "stop" {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+	// An unterminated line that is over the cap is dropped, not decoded.
+	sock = startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(lineOfLength(maxEventLine + 1)))
+	}))
+	got, err = collectEvents(t, sock)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+}
+
+func TestStreamEventsRefIsTheObjectIDOnly(t *testing.T) {
+	sock, _ := streamOf(t,
+		evLine("image", "delete", "sha256:abc", `"name":"secret/image"`),
+		evLine("volume", "create", "vol-1", ``),
+		evLine("image", "delete", strings.Repeat("x", maxEventRef+1), ``),
+	)
+	got, err := collectEvents(t, sock)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+	if got[0].Ref != "sha256:abc" || got[0].Name != "" || got[1].Ref != "vol-1" || got[2].Ref != "" {
+		t.Fatalf("got %+v", got)
 	}
 }

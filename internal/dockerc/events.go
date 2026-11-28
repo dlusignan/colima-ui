@@ -37,7 +37,15 @@ type Event struct {
 	Name string
 	// ExitCode is set for a container die with a numeric exit code.
 	ExitCode *int
+	// Ref is the engine's own id of the object (a container id, an image,
+	// volume or network id or name), at most maxEventRef bytes, empty when
+	// longer. It exists only so a consumer can tell two objects of the same
+	// type apart (coalescing); it must never be published or logged.
+	Ref string
 }
+
+// maxEventRef bounds Event.Ref.
+const maxEventRef = 256
 
 // eventActions is the allowlist of actions per event type. Anything else,
 // including exec_*, attach, resize and the actions of other types, is dropped.
@@ -61,14 +69,13 @@ func set(v ...string) map[string]bool {
 // call: only the events watcher needs it.
 type EventStreamer interface {
 	// StreamEvents opens Docker's event stream for containers, images, volumes
-	// and networks, starting at since (so history is not replayed), and calls
-	// emit for each allowed event, in order. opened, when not nil, is called
+	// and networks and calls emit for each allowed event, in order. opened, when not nil, is called
 	// once the engine has accepted the request. It blocks until the stream
 	// ends: nil for a clean end, an error wrapping ErrDockerUnavailable for a
 	// refused or broken stream, or an error wrapping ctx.Err() when ctx is
 	// cancelled. emit must not block. Lines that are too long, malformed or
 	// not allowed are skipped.
-	StreamEvents(ctx context.Context, since time.Time, emit func(Event), opened func()) error
+	StreamEvents(ctx context.Context, emit func(Event), opened func()) error
 }
 
 var _ EventStreamer = (*httpClient)(nil)
@@ -76,9 +83,10 @@ var _ EventStreamer = (*httpClient)(nil)
 var eventsTarget = fixedTarget("/events")
 
 // StreamEvents implements EventStreamer. The request is GET /events with only
-// the type filter and since. It has no overall deadline (the stream is meant
+// the type filter. Without since Docker sends only events from now on, so
+// nothing is replayed. It has no overall deadline (the stream is meant
 // to stay open) but the answer headers must arrive within the list timeout.
-func (c *httpClient) StreamEvents(ctx context.Context, since time.Time, emit func(Event), opened func()) error {
+func (c *httpClient) StreamEvents(ctx context.Context, emit func(Event), opened func()) error {
 	if !safeURLPath(eventsTarget.path) {
 		return ErrBadName
 	}
@@ -86,10 +94,7 @@ func (c *httpClient) StreamEvents(ctx context.Context, since time.Time, emit fun
 	if err != nil {
 		return fmt.Errorf("%w: bad request", ErrDockerUnavailable)
 	}
-	q := url.Values{
-		"filters": {string(filters)},
-		"since":   {fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond())},
-	}
+	q := url.Values{"filters": {string(filters)}}
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, "http://docker/"+apiVersion+eventsTarget.path+"?"+q.Encode(), nil)
@@ -159,6 +164,9 @@ func decodeEvent(line []byte) (Event, bool) {
 		return Event{}, false
 	}
 	ev := Event{Type: raw.Type, Action: action}
+	if len(raw.Actor.ID) <= maxEventRef {
+		ev.Ref = raw.Actor.ID
+	}
 	if raw.Type != "container" {
 		return ev, true
 	}

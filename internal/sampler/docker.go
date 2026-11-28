@@ -144,6 +144,20 @@ func (c *ClientCache) runBuild(profile string, e *cacheEntry, b *clientBuild, ge
 	close(b.done)
 }
 
+// Probe resolves the profile's Docker endpoint afresh, bypassing the cache and
+// leaving it unchanged, and returns what the provider says: nil when the VM is
+// running Docker, dockerc.ErrVMNotRunning or dockerc.ErrRuntimeNotDocker, or
+// an unavailable error. It lets a caller tell "the VM stopped" from "the
+// connection broke". It is bound by ctx, the cache's lifetime and buildTimeout.
+func (c *ClientCache) Probe(ctx context.Context, profile string) error {
+	pctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	defer cancel()
+	stop := context.AfterFunc(c.base, cancel)
+	defer stop()
+	_, err := c.provider.For(pctx, profile)
+	return err
+}
+
 // Drop discards the client and any remembered failure of a profile. A build in
 // flight finishes for its waiters but is not cached.
 func (c *ClientCache) Drop(profile string) {

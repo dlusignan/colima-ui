@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
@@ -14,11 +15,18 @@ import (
 
 // Defaults of Options.
 const (
-	DefaultCoalesce    = 250 * time.Millisecond
-	DefaultQueue       = 256
-	DefaultMinBackoff  = time.Second
-	DefaultMaxBackoff  = 30 * time.Second
-	DefaultStableAfter = 10 * time.Second
+	DefaultCoalesce   = 250 * time.Millisecond
+	DefaultQueue      = 256
+	DefaultMinBackoff = time.Second
+	DefaultMaxBackoff = 30 * time.Second
+	// DefaultStableAfter is how long a connection must live, without ever
+	// delivering an event, to count as healthy and reset the backoff.
+	DefaultStableAfter = 60 * time.Second
+	// DefaultReopen is how often a healthy stream is closed and opened again,
+	// so a half-open socket cannot stay silent forever.
+	DefaultReopen = 5 * time.Minute
+	// DefaultWarnEvery is the least time between two outage warnings of a profile.
+	DefaultWarnEvery = 5 * time.Minute
 )
 
 // ClientSource gives the Docker client of a profile (satisfied by
@@ -27,6 +35,10 @@ type ClientSource interface {
 	Get(ctx context.Context, profile string) (dockerc.Client, error)
 	// Drop forgets the client after a broken socket, so the next Get resolves it again.
 	Drop(profile string)
+	// Probe resolves the profile's endpoint afresh: nil when the VM runs
+	// Docker, dockerc.ErrVMNotRunning or dockerc.ErrRuntimeNotDocker when it
+	// does not, another error when the engine cannot be reached.
+	Probe(ctx context.Context, profile string) error
 }
 
 // Publisher receives the messages (satisfied by *events.Hub). Publish must not
@@ -36,13 +48,20 @@ type Publisher interface{ Publish(e events.Event) }
 // Options configures a Watcher. Every field is optional; the time fields and
 // hooks exist for tests.
 type Options struct {
-	Logger      *slog.Logger
-	Coalesce    time.Duration // default 250 ms
-	QueueSize   int           // default 256
-	MinBackoff  time.Duration // default 1 s
-	MaxBackoff  time.Duration // default 30 s
-	StableAfter time.Duration // a connection this old resets the backoff; default 10 s
-	Now         func() time.Time
+	Logger     *slog.Logger
+	Coalesce   time.Duration // default 250 ms
+	QueueSize  int           // default 256
+	MinBackoff time.Duration // default 1 s
+	MaxBackoff time.Duration // default 30 s
+	// StableAfter: a connection that lived this long, or delivered an event,
+	// resets the backoff. Default 60 s.
+	StableAfter time.Duration
+	Reopen      time.Duration // periodic re-open of a stream; default 5 min
+	WarnEvery   time.Duration // least time between two outage warnings; default 5 min
+	// AfterFunc calls f after d unless the returned stop is called first.
+	// Default time.AfterFunc.
+	AfterFunc func(d time.Duration, f func()) (stop func())
+	Now       func() time.Time
 	// Jitter turns the backoff into the wait. Default: a random value between
 	// half and all of it.
 	Jitter func(time.Duration) time.Duration
@@ -84,6 +103,18 @@ func New(src ClientSource, pub Publisher, opts Options) *Watcher {
 	if opts.StableAfter <= 0 {
 		opts.StableAfter = DefaultStableAfter
 	}
+	if opts.Reopen <= 0 {
+		opts.Reopen = DefaultReopen
+	}
+	if opts.WarnEvery <= 0 {
+		opts.WarnEvery = DefaultWarnEvery
+	}
+	if opts.AfterFunc == nil {
+		opts.AfterFunc = func(d time.Duration, f func()) func() {
+			t := time.AfterFunc(d, f)
+			return func() { t.Stop() }
+		}
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -95,7 +126,7 @@ func New(src ClientSource, pub Publisher, opts Options) *Watcher {
 	if opts.Sleep == nil {
 		opts.Sleep = sleep
 	}
-	return &Watcher{src: src, pub: pub, opts: opts, logs: newLogOnce(opts.Logger), procs: map[string]context.CancelFunc{}}
+	return &Watcher{src: src, pub: pub, opts: opts, logs: newLogOnce(opts.Logger, opts.WarnEvery, opts.Now), procs: map[string]context.CancelFunc{}}
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -165,6 +196,11 @@ func (w *Watcher) publish(ctx context.Context, profile string, q *queue) {
 		case <-q.wake:
 		}
 		items, dropped := q.drain()
+		// First, so a client learns that something may be missing before it
+		// reads anything that came after.
+		if dropped && ctx.Err() == nil {
+			w.pub.Publish(events.DockerEventsDropped{Profile: profile})
+		}
 		for _, ev := range items {
 			if ctx.Err() != nil {
 				return
@@ -174,9 +210,6 @@ func (w *Watcher) publish(ctx context.Context, profile string, q *queue) {
 				ID: ev.ID, Name: ev.Name, ExitCode: ev.ExitCode,
 			})
 		}
-		if dropped && ctx.Err() == nil {
-			w.pub.Publish(events.DockerEventsDropped{Profile: profile})
-		}
 	}
 }
 
@@ -184,14 +217,19 @@ func (w *Watcher) publish(ctx context.Context, profile string, q *queue) {
 func (w *Watcher) read(ctx context.Context, profile string, q *queue) {
 	defer w.wg.Done()
 	backoff := w.opts.MinBackoff
-	everOpened := false
 	for ctx.Err() == nil {
 		start := w.opts.Now()
-		w.stream(ctx, profile, q, &everOpened)
+		r := w.stream(ctx, profile, q)
 		if ctx.Err() != nil {
 			return
 		}
-		if w.opts.Now().Sub(start) >= w.opts.StableAfter {
+		if r.reopen { // the periodic re-open of a healthy stream: no wait
+			backoff = w.opts.MinBackoff
+			continue
+		}
+		// Only a connection that proved itself resets the backoff, so an
+		// engine that accepts and drops at once is retried ever more slowly.
+		if r.delivered || w.opts.Now().Sub(start) >= w.opts.StableAfter {
 			backoff = w.opts.MinBackoff
 		}
 		if !w.opts.Sleep(ctx, w.opts.Jitter(backoff)) {
@@ -201,42 +239,81 @@ func (w *Watcher) read(ctx context.Context, profile string, q *queue) {
 	}
 }
 
-// stream runs one connection. It returns when the stream ends, fails or ctx is
-// cancelled; read decides about the wait.
-func (w *Watcher) stream(ctx context.Context, profile string, q *queue, everOpened *bool) {
+type streamResult struct {
+	delivered bool // at least one event arrived
+	reopen    bool // ended by the periodic re-open
+}
+
+// stream runs one connection. It returns when the stream ends, fails, is
+// re-opened on schedule or ctx is cancelled; read decides about the wait.
+//
+// Every open publishes docker.events_dropped (through the queue): events
+// between the VM start, or the last connection, and this open are not
+// replayed, so the client must refetch.
+func (w *Watcher) stream(ctx context.Context, profile string, q *queue) streamResult {
 	const what = "docker events unavailable, will keep retrying"
+	var res streamResult
 	cl, err := w.src.Get(ctx, profile)
 	if err != nil {
 		if ctx.Err() != nil {
-			return
+			return res
 		}
 		// A VM that is not running, or not Docker, is not an outage: the
 		// sampler's profile list ends this watcher soon.
-		quiet := errors.Is(err, dockerc.ErrVMNotRunning) || errors.Is(err, dockerc.ErrRuntimeNotDocker)
-		if !quiet {
+		if !notDocker(err) {
 			w.logs.set(profile, true, what, err)
 		}
-		return
+		return res
 	}
 	es, ok := cl.(dockerc.EventStreamer)
 	if !ok {
 		w.logs.set(profile, true, what, errors.New("client cannot stream events"))
-		return
+		return res
 	}
-	err = es.StreamEvents(ctx, w.opts.Now(), q.push, func() {
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var reopen atomic.Bool
+	stop := w.opts.AfterFunc(w.opts.Reopen, func() { reopen.Store(true); cancel() })
+	defer stop()
+
+	opened := false
+	err = es.StreamEvents(sctx, func(ev dockerc.Event) {
+		res.delivered = true
+		q.push(ev)
+	}, func() {
+		opened = true
 		w.logs.set(profile, false, "docker events", nil)
-		if *everOpened {
-			q.markGap() // events of the outage were not replayed
-		}
-		*everOpened = true
+		q.markGap()
 	})
 	if ctx.Err() != nil {
-		return
+		return res
 	}
-	if err != nil {
-		w.logs.set(profile, true, what, err)
-		if errors.Is(err, dockerc.ErrDockerUnavailable) {
-			w.src.Drop(profile)
+	if reopen.Load() {
+		res.reopen = true
+		return res
+	}
+	if err == nil {
+		return res // the engine ended the stream; reconnect after the backoff
+	}
+	// The stream failed. First find out whether the VM is simply gone (a stop
+	// is not an outage), then decide whether this is worth a warning: a stream
+	// that was open and broke is retried silently, and only a failed
+	// reconnect warns.
+	perr := w.src.Probe(ctx, profile)
+	switch {
+	case ctx.Err() != nil:
+	case notDocker(perr):
+	case perr == nil:
+		w.src.Drop(profile) // the VM still runs, so the connection really broke
+		if !opened {
+			w.logs.set(profile, true, what, err)
 		}
+	default:
+		w.logs.set(profile, true, what, err)
 	}
+	return res
+}
+
+func notDocker(err error) bool {
+	return errors.Is(err, dockerc.ErrVMNotRunning) || errors.Is(err, dockerc.ErrRuntimeNotDocker)
 }

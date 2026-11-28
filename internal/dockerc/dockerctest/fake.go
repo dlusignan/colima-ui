@@ -27,7 +27,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
@@ -92,11 +91,11 @@ type Fake struct {
 
 	// EventList is what StreamEvents emits, in order, before it waits for the
 	// context to end. EventsFunc, when set, replaces that: it receives the
-	// since time, the emit function and the opened callback (call it once the
+	// emit function and the opened callback (call it once the
 	// stream is open), and its return value is the stream's. Set both before
 	// use; they are not guarded.
 	EventList  []dockerc.Event
-	EventsFunc func(ctx context.Context, since time.Time, emit func(dockerc.Event), opened func()) error
+	EventsFunc func(ctx context.Context, emit func(dockerc.Event), opened func()) error
 
 	mu    sync.Mutex
 	calls []Call
@@ -391,15 +390,15 @@ func (p *Provider) Profiles() []string {
 	return slices.Clone(p.profiles)
 }
 
-// StreamEvents records the call (the since time is its only argument) and
+// StreamEvents records the call and
 // behaves as the Fake's EventList or EventsFunc say. Failing "StreamEvents"
 // with FailWith makes it return that error before opening.
-func (f *Fake) StreamEvents(ctx context.Context, since time.Time, emit func(dockerc.Event), opened func()) error {
-	if err := f.record("StreamEvents", since); err != nil {
+func (f *Fake) StreamEvents(ctx context.Context, emit func(dockerc.Event), opened func()) error {
+	if err := f.record("StreamEvents"); err != nil {
 		return err
 	}
 	if f.EventsFunc != nil {
-		return f.EventsFunc(ctx, since, emit, opened)
+		return f.EventsFunc(ctx, emit, opened)
 	}
 	if opened != nil {
 		opened()

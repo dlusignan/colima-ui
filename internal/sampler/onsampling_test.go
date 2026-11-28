@@ -2,10 +2,13 @@ package sampler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
 
 // The OnSampling hook reports the running Docker profiles after each list, and
@@ -35,5 +38,33 @@ func TestOnSamplingFollowsRunningDockerProfiles(t *testing.T) {
 	defer mu.Unlock()
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+}
+
+// Probe asks the provider every time and leaves the cache alone.
+func TestClientCacheProbeBypassesTheCache(t *testing.T) {
+	prov := newFakeProvider()
+	prov.by["synthetic-a"] = &fakeDocker{}
+	cache := NewClientCache(prov, newFakeClock())
+	defer cache.Close()
+	if _, err := cache.Get(context.Background(), "synthetic-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Probe(context.Background(), "synthetic-a"); err != nil {
+		t.Fatal(err)
+	}
+	prov.mu.Lock()
+	prov.err = dockerc.ErrVMNotRunning
+	calls := prov.calls["synthetic-a"]
+	prov.mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("provider calls = %d, want 2 (Get and Probe)", calls)
+	}
+	if err := cache.Probe(context.Background(), "synthetic-a"); !errors.Is(err, dockerc.ErrVMNotRunning) {
+		t.Fatalf("Probe = %v", err)
+	}
+	// The cached client is still served by Get.
+	if _, err := cache.Get(context.Background(), "synthetic-a"); err != nil {
+		t.Fatalf("Get after a failed Probe = %v", err)
 	}
 }

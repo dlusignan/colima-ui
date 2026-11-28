@@ -27,12 +27,13 @@ type fakeSource struct {
 	mu      sync.Mutex
 	clients map[string]dockerc.Client
 	errs    map[string]error
+	probe   map[string]error
 	dropped []string
 	gets    int
 }
 
 func newSource() *fakeSource {
-	return &fakeSource{clients: map[string]dockerc.Client{}, errs: map[string]error{}}
+	return &fakeSource{clients: map[string]dockerc.Client{}, errs: map[string]error{}, probe: map[string]error{}}
 }
 
 func (s *fakeSource) Get(_ context.Context, p string) (dockerc.Client, error) {
@@ -43,6 +44,19 @@ func (s *fakeSource) Get(_ context.Context, p string) (dockerc.Client, error) {
 		return nil, err
 	}
 	return s.clients[p], nil
+}
+
+// Probe answers probeErr[profile], nil when unset (the VM runs Docker).
+func (s *fakeSource) Probe(_ context.Context, p string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.probe[p]
+}
+
+func (s *fakeSource) setProbe(p string, err error) {
+	s.mu.Lock()
+	s.probe[p] = err
+	s.mu.Unlock()
 }
 
 func (s *fakeSource) Drop(p string) { s.mu.Lock(); s.dropped = append(s.dropped, p); s.mu.Unlock() }
@@ -195,8 +209,9 @@ func TestPublishesMinimalMessages(t *testing.T) {
 	}}
 	f.src.clients["synthetic-a"] = fk
 	f.w.Sync([]string{"synthetic-a"})
-	eventually(t, func() bool { return len(f.pub.all()) == 8 })
+	eventually(t, func() bool { return len(f.pub.all()) == 9 })
 	want := []string{
+		`{"profile":"synthetic-a"}`, // the first open: events before it were not replayed, so refetch
 		`{"profile":"synthetic-a","type":"container","action":"start","id":"` + id1 + `","name":"synthetic-web"}`,
 		`{"profile":"synthetic-a","type":"container","action":"die","id":"` + id1 + `","name":"synthetic-web","exitCode":137}`,
 		`{"profile":"synthetic-a","type":"container","action":"die","id":"` + id2 + `","name":"synthetic-db","exitCode":0}`,
@@ -224,6 +239,14 @@ func TestMessageReachesHubWithEventNameAndProfileFilter(t *testing.T) {
 	w := New(src, hub, Options{Logger: slog.New(&logCapture{})})
 	defer w.Stop()
 	w.Sync([]string{"synthetic-a"})
+	select { // the first open comes first
+	case frame := <-a.C:
+		if !strings.Contains(string(frame), "event: docker.events_dropped\n") {
+			t.Fatalf("first frame = %q", frame)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no frame")
+	}
 	select {
 	case frame := <-a.C:
 		s := string(frame)
@@ -242,20 +265,10 @@ func TestMessageReachesHubWithEventNameAndProfileFilter(t *testing.T) {
 
 func TestReconnectsWithBackoffAfterErrorAndEOF(t *testing.T) {
 	var mu sync.Mutex
-	var sinces []time.Time
-	var clock int64
-	step := time.Second
-	now := func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		clock++
-		return time.Unix(1700000000, 0).Add(time.Duration(clock) * step)
-	}
 	var calls int
 	fk := &dockerctest.Fake{}
-	fk.EventsFunc = func(ctx context.Context, since time.Time, emit func(dockerc.Event), opened func()) error {
+	fk.EventsFunc = func(ctx context.Context, emit func(dockerc.Event), opened func()) error {
 		mu.Lock()
-		sinces = append(sinces, since)
 		calls++
 		n := calls
 		mu.Unlock()
@@ -271,7 +284,7 @@ func TestReconnectsWithBackoffAfterErrorAndEOF(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	f := newFixture(t, func(o *Options) { o.Now = now; o.StableAfter = time.Hour })
+	f := newFixture(t, func(o *Options) { o.StableAfter = time.Hour })
 	f.src.clients["synthetic-a"] = fk
 	f.w.Sync([]string{"synthetic-a"})
 
@@ -279,31 +292,147 @@ func TestReconnectsWithBackoffAfterErrorAndEOF(t *testing.T) {
 	f.pc.release()
 	eventually(t, func() bool { return f.pc.count() == 2 })
 	f.pc.release()
-	eventually(t, func() bool { return len(f.pub.all()) >= 2 })
+	eventually(t, func() bool { return len(f.pub.all()) >= 3 })
 
 	if got := f.pc.list(); got[0] != time.Second || got[1] != 2*time.Second {
 		t.Fatalf("waits = %v, want 1s then 2s", got)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(sinces) != 3 {
-		t.Fatalf("connections = %d", len(sinces))
-	}
-	for i := 1; i < len(sinces); i++ {
-		if !sinces[i].After(sinces[i-1]) {
-			t.Fatalf("since did not move forward: %v", sinces)
-		}
-	}
-	// The reconnect after an opened stream says events may have been missed.
+	// Every open (the first, and the one after each outage) says that events
+	// may have been missed, and the stream never asks Docker for old events.
 	var types []string
 	for _, e := range f.pub.all() {
 		types = append(types, fmt.Sprintf("%T", e))
 	}
-	if types[0] != "events.DockerEventsDropped" && types[1] != "events.DockerEventsDropped" {
-		t.Fatalf("no gap message after reconnect: %v", types)
+	want := []string{"events.DockerEventsDropped", "events.DockerEventsDropped", "events.DockerEvent"}
+	if len(types) < 3 || types[0] != want[0] || types[1] != want[1] || types[2] != want[2] {
+		t.Fatalf("messages = %v", types)
 	}
 	if got := f.src.drops(); len(got) != 1 || got[0] != "synthetic-a" {
 		t.Fatalf("client drops = %v, want one for the broken socket", got)
+	}
+	// A stream that was open and broke is retried without a warning.
+	if n := f.log.count(slog.LevelWarn); n != 0 {
+		t.Fatalf("warnings = %d, want 0", n)
+	}
+}
+
+func TestVMStopIsNotAnOutageAndDropsNoClient(t *testing.T) {
+	f := newFixture(t, nil)
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(_ context.Context, _ func(dockerc.Event), opened func()) error {
+		opened()
+		return fmt.Errorf("%w: broken", dockerc.ErrDockerUnavailable)
+	}}
+	f.src.setProbe("synthetic-a", dockerc.ErrVMNotRunning)
+	f.w.Sync([]string{"synthetic-a"})
+	eventually(t, func() bool { return f.pc.count() == 1 })
+	if f.log.count(slog.LevelWarn) != 0 || len(f.src.drops()) != 0 {
+		t.Fatalf("warns %d, drops %v", f.log.count(slog.LevelWarn), f.src.drops())
+	}
+}
+
+func TestFailedReconnectWarnsAfterABrokenStream(t *testing.T) {
+	f := newFixture(t, nil)
+	var mu sync.Mutex
+	n := 0
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(_ context.Context, _ func(dockerc.Event), opened func()) error {
+		mu.Lock()
+		n++
+		first := n == 1
+		mu.Unlock()
+		if first {
+			opened()
+		}
+		return fmt.Errorf("%w: broken", dockerc.ErrDockerUnavailable)
+	}}
+	f.w.Sync([]string{"synthetic-a"})
+	eventually(t, func() bool { return f.pc.count() == 1 })
+	if f.log.count(slog.LevelWarn) != 0 {
+		t.Fatal("the first break must not warn")
+	}
+	f.pc.release()
+	eventually(t, func() bool { return f.pc.count() == 2 })
+	if f.log.count(slog.LevelWarn) != 1 {
+		t.Fatalf("warnings = %d, want 1 after the failed reconnect", f.log.count(slog.LevelWarn))
+	}
+}
+
+func TestDeliveringAnEventResetsTheBackoff(t *testing.T) {
+	var mu sync.Mutex
+	n := 0
+	f := newFixture(t, nil)
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(_ context.Context, emit func(dockerc.Event), opened func()) error {
+		mu.Lock()
+		n++
+		k := n
+		mu.Unlock()
+		opened()
+		if k == 4 {
+			emit(dockerc.Event{Type: "image", Action: "pull"})
+		}
+		return fmt.Errorf("%w: down", dockerc.ErrDockerUnavailable)
+	}}
+	f.w.Sync([]string{"synthetic-a"})
+	for i := 1; i <= 5; i++ {
+		eventually(t, func() bool { return f.pc.count() == i })
+		f.pc.release()
+	}
+	want := []time.Duration{1, 2, 4, 1, 2}
+	for i, w := range f.pc.list()[:5] {
+		if w != want[i]*time.Second {
+			t.Fatalf("waits = %v", f.pc.list())
+		}
+	}
+}
+
+func TestStreamIsReopenedOnScheduleWithAGapMarker(t *testing.T) {
+	var mu sync.Mutex
+	var fire []func()
+	var ctxs []context.Context
+	f := newFixture(t, func(o *Options) {
+		o.Reopen = 5 * time.Minute
+		o.AfterFunc = func(d time.Duration, fn func()) func() {
+			if d != 5*time.Minute {
+				t.Errorf("reopen delay = %v", d)
+			}
+			mu.Lock()
+			fire = append(fire, fn)
+			mu.Unlock()
+			return func() {}
+		}
+	})
+	fk := &dockerctest.Fake{}
+	fk.EventsFunc = func(ctx context.Context, _ func(dockerc.Event), opened func()) error {
+		mu.Lock()
+		ctxs = append(ctxs, ctx)
+		mu.Unlock()
+		opened()
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.src.clients["synthetic-a"] = fk
+	f.w.Sync([]string{"synthetic-a"})
+	eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(fire) == 1 && len(ctxs) == 1 })
+	eventually(t, func() bool { return len(f.pub.all()) == 1 })
+
+	mu.Lock()
+	fn := fire[0]
+	mu.Unlock()
+	fn() // five minutes passed with no event: a half-open socket looks like this
+	eventually(t, func() bool { return len(fk.CallsTo("StreamEvents")) == 2 })
+	eventually(t, func() bool { return len(f.pub.all()) == 2 })
+	mu.Lock()
+	first := ctxs[0]
+	mu.Unlock()
+	if first.Err() == nil {
+		t.Fatal("the old stream was not closed")
+	}
+	for _, e := range f.pub.all() {
+		if _, ok := e.(events.DockerEventsDropped); !ok {
+			t.Fatalf("unexpected %T", e)
+		}
+	}
+	if f.pc.count() != 0 || f.log.count(slog.LevelWarn) != 0 {
+		t.Fatalf("a scheduled re-open must not wait or warn: waits %d", f.pc.count())
 	}
 }
 
@@ -314,7 +443,7 @@ func TestBackoffGrowsToCapAndResetsAfterAStableConnection(t *testing.T) {
 	advance := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
 	var calls int
 	fk := &dockerctest.Fake{}
-	fk.EventsFunc = func(ctx context.Context, _ time.Time, _ func(dockerc.Event), _ func()) error {
+	fk.EventsFunc = func(ctx context.Context, _ func(dockerc.Event), _ func()) error {
 		mu.Lock()
 		calls++
 		n := calls
@@ -342,7 +471,7 @@ func TestBackoffGrowsToCapAndResetsAfterAStableConnection(t *testing.T) {
 
 func TestJitterIsAppliedToEveryWait(t *testing.T) {
 	f := newFixture(t, func(o *Options) { o.Jitter = func(d time.Duration) time.Duration { return d / 4 } })
-	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, time.Time, func(dockerc.Event), func()) error { return nil }}
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, func(dockerc.Event), func()) error { return nil }}
 	f.w.Sync([]string{"synthetic-a"})
 	eventually(t, func() bool { return f.pc.count() == 1 })
 	if got := f.pc.list()[0]; got != 250*time.Millisecond {
@@ -362,7 +491,7 @@ func TestStopAndSyncEndStreamsWithoutLeaks(t *testing.T) {
 	var mu sync.Mutex
 	cancelled := map[string]bool{}
 	mk := func(name string) *dockerctest.Fake {
-		return &dockerctest.Fake{EventsFunc: func(ctx context.Context, _ time.Time, emit func(dockerc.Event), opened func()) error {
+		return &dockerctest.Fake{EventsFunc: func(ctx context.Context, emit func(dockerc.Event), opened func()) error {
 			opened()
 			emit(dockerc.Event{Type: "image", Action: "pull"})
 			<-ctx.Done()
@@ -376,7 +505,7 @@ func TestStopAndSyncEndStreamsWithoutLeaks(t *testing.T) {
 	f.src.clients["synthetic-a"] = mk("a")
 	f.src.clients["synthetic-b"] = mk("b")
 	f.w.Sync([]string{"synthetic-a", "synthetic-b"})
-	eventually(t, func() bool { return len(f.pub.all()) == 2 })
+	eventually(t, func() bool { return len(f.pub.all()) == 4 })
 
 	f.w.Sync([]string{"synthetic-b"}) // a stopped or was deleted
 	eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return cancelled["a"] && !cancelled["b"] })
@@ -403,7 +532,7 @@ func TestStopAndSyncEndStreamsWithoutLeaks(t *testing.T) {
 func TestStopDuringBackoffAndDuringClientLookup(t *testing.T) {
 	base := runtime.NumGoroutine()
 	f := newFixture(t, nil)
-	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, time.Time, func(dockerc.Event), func()) error {
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, func(dockerc.Event), func()) error {
 		return fmt.Errorf("%w: down", dockerc.ErrDockerUnavailable)
 	}}
 	f.w.Sync([]string{"synthetic-a"})
@@ -429,14 +558,15 @@ func (h *hangSource) Get(ctx context.Context, _ string) (dockerc.Client, error) 
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-func (h *hangSource) Drop(string) {}
+func (h *hangSource) Drop(string)                         {}
+func (h *hangSource) Probe(context.Context, string) error { return nil }
 
 func TestOutageWarnsOnceAndRecoversSilently(t *testing.T) {
 	f := newFixture(t, nil)
 	var mu sync.Mutex
 	fail := true
 	fk := &dockerctest.Fake{}
-	fk.EventsFunc = func(ctx context.Context, _ time.Time, _ func(dockerc.Event), opened func()) error {
+	fk.EventsFunc = func(ctx context.Context, _ func(dockerc.Event), opened func()) error {
 		mu.Lock()
 		bad := fail
 		mu.Unlock()
@@ -497,7 +627,7 @@ func TestSlowPublisherNeverBlocksTheStreamAndOverflowSaysDropped(t *testing.T) {
 	src := newSource()
 	const total = 1000
 	streamed := make(chan struct{})
-	src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, _ time.Time, emit func(dockerc.Event), opened func()) error {
+	src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, emit func(dockerc.Event), opened func()) error {
 		opened()
 		for i := 0; i < total; i++ {
 			emit(dockerc.Event{Type: "container", Action: "start", ID: fmt.Sprintf("%064x", i)})
@@ -536,9 +666,13 @@ func TestSlowPublisherNeverBlocksTheStreamAndOverflowSaysDropped(t *testing.T) {
 		t.Fatalf("%d messages, %d dropped notices", len(all), dropped)
 	}
 	// The kept events are the newest ones.
-	last, ok := all[len(all)-2].(events.DockerEvent)
+	last, ok := all[len(all)-1].(events.DockerEvent)
 	if !ok || last.ID != fmt.Sprintf("%064x", total-1) {
-		t.Fatalf("newest event not kept: %+v", all[len(all)-2])
+		t.Fatalf("newest event not kept: %+v", all[len(all)-1])
+	}
+	// A client reads the notice before the events of the same batch.
+	if _, ok := all[0].(events.DockerEventsDropped); !ok {
+		t.Fatalf("first message = %T, want the dropped notice", all[0])
 	}
 }
 
@@ -548,7 +682,7 @@ func TestSlowSSEConsumerNeverBlocksTheWatcher(t *testing.T) {
 	sub, _ := hub.Subscribe("synthetic-a", "") // never read
 	src := newSource()
 	finished := make(chan struct{})
-	src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, _ time.Time, emit func(dockerc.Event), opened func()) error {
+	src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, emit func(dockerc.Event), opened func()) error {
 		opened()
 		for i := 0; i < 500; i++ {
 			emit(dockerc.Event{Type: "container", Action: "start", ID: fmt.Sprintf("%064x", i)})
@@ -572,24 +706,81 @@ func TestSlowSSEConsumerNeverBlocksTheWatcher(t *testing.T) {
 	}
 }
 
-func TestEventBurstIsCoalesced(t *testing.T) {
+func TestNoisyEventsAreCoalescedButTransitionsNeverAre(t *testing.T) {
 	f := newFixture(t, func(o *Options) { o.Coalesce = time.Hour })
-	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, _ time.Time, emit func(dockerc.Event), opened func()) error {
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(ctx context.Context, emit func(dockerc.Event), opened func()) error {
 		opened()
 		for i := 0; i < 50; i++ {
 			emit(dockerc.Event{Type: "container", Action: "health_status", ID: id1})
 		}
 		emit(dockerc.Event{Type: "container", Action: "health_status", ID: id2})
-		emit(dockerc.Event{Type: "container", Action: "die", ID: id1})
+		// A restart loop: every transition must arrive, in order.
+		for _, a := range []string{"start", "die", "start", "kill", "die", "start"} {
+			emit(dockerc.Event{Type: "container", Action: a, ID: id1})
+		}
+		emit(dockerc.Event{Type: "container", Action: "oom", ID: id1})
+		emit(dockerc.Event{Type: "container", Action: "oom", ID: id1})
+		// Distinct images and volumes are different objects.
+		for _, ref := range []string{"sha256:one", "sha256:two", "sha256:one", "sha256:three"} {
+			emit(dockerc.Event{Type: "image", Action: "delete", Ref: ref})
+		}
+		for _, ref := range []string{"vol-a", "vol-b", "vol-a"} {
+			emit(dockerc.Event{Type: "volume", Action: "destroy", Ref: ref})
+		}
 		<-ctx.Done()
 		return ctx.Err()
 	}}
 	f.w.Sync([]string{"synthetic-a"})
-	eventually(t, func() bool { return len(f.pub.all()) >= 3 })
+	// notice + 2 health + 6 transitions + 2 oom + 3 images + 2 volumes
+	eventually(t, func() bool { return len(f.pub.all()) >= 16 })
 	time.Sleep(20 * time.Millisecond)
-	if n := len(f.pub.all()); n != 3 {
-		t.Fatalf("messages = %d, want 3 (one per type, action and id)", n)
+	all := f.pub.all()
+	if len(all) != 16 {
+		t.Fatalf("messages = %d, want 16", len(all))
 	}
+	var actions []string
+	for _, e := range all[3:9] {
+		actions = append(actions, e.(events.DockerEvent).Action)
+	}
+	if got := strings.Join(actions, ","); got != "start,die,start,kill,die,start" {
+		t.Fatalf("transitions = %s", got)
+	}
+	if last := all[8].(events.DockerEvent); last.Action != "start" {
+		t.Fatalf("end state = %s, want start", last.Action)
+	}
+	// The object id used to tell images apart is never published.
+	for _, j := range f.pub.json() {
+		if strings.Contains(j, "sha256") || strings.Contains(j, "vol-") {
+			t.Fatalf("object id leaked: %s", j)
+		}
+	}
+}
+
+func TestStopRacingConcurrentSyncLeavesNothingRunning(t *testing.T) {
+	base := runtime.NumGoroutine()
+	for round := 0; round < 20; round++ {
+		f := newFixture(t, nil)
+		for _, p := range []string{"synthetic-a", "synthetic-b", "synthetic-c"} {
+			f.src.clients[p] = &dockerctest.Fake{}
+		}
+		var wg sync.WaitGroup
+		for g := 0; g < 4; g++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := 0; i < 50; i++ {
+					f.w.Sync([]string{"synthetic-a", "synthetic-b"})
+					f.w.Sync([]string{"synthetic-c"})
+					f.w.Sync(nil)
+				}
+			}()
+		}
+		time.Sleep(time.Millisecond)
+		f.w.Stop()
+		wg.Wait()
+		f.w.Stop()
+	}
+	eventually(t, func() bool { return runtime.NumGoroutine() <= base })
 }
 
 func TestSyncDoesNotRestartARunningStreamAndRestartsAfterRemoval(t *testing.T) {
@@ -608,7 +799,7 @@ func TestLogsCarryTheSentinelTextOnly(t *testing.T) {
 	var buf strings.Builder
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	f := newFixture(t, func(o *Options) { o.Logger = logger })
-	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, time.Time, func(dockerc.Event), func()) error {
+	f.src.clients["synthetic-a"] = &dockerctest.Fake{EventsFunc: func(context.Context, func(dockerc.Event), func()) error {
 		return fmt.Errorf("%w: unexpected status 500", dockerc.ErrDockerUnavailable)
 	}}
 	f.w.Sync([]string{"synthetic-a"})
