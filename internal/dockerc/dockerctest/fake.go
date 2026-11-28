@@ -102,6 +102,13 @@ type Fake struct {
 	EventList  []dockerc.Event
 	EventsFunc func(ctx context.Context, emit func(dockerc.Event), opened func()) error
 
+	// PruneHook, when set, runs inside PruneContainers, PruneNetworks,
+	// PruneImages and PruneBuildCache after the call is recorded, with the
+	// method name. A non-nil error is returned instead of the result, so a test
+	// can block until cancelled (return ctx.Err()) or fail one step. Set it
+	// before use; it is not guarded.
+	PruneHook func(ctx context.Context, method string) error
+
 	mu    sync.Mutex
 	calls []Call
 	errs  map[string]error
@@ -263,8 +270,8 @@ func (f *Fake) RemoveNetwork(_ context.Context, ref string) error {
 	return f.RecordObject("RemoveNetwork", ref)
 }
 
-func (f *Fake) PruneNetworks(context.Context) (dockerc.NetworkPruneResult, error) {
-	return zeroOnErr(f.NetworkPrune, f.record("PruneNetworks"))
+func (f *Fake) PruneNetworks(ctx context.Context) (dockerc.NetworkPruneResult, error) {
+	return zeroOnErr(f.NetworkPrune, f.pruneErr(ctx, "PruneNetworks"))
 }
 
 // TagImage validates like the real client: the reference, the repository and
@@ -285,8 +292,8 @@ func (f *Fake) RemoveImage(_ context.Context, ref string) (dockerc.ImageRemoval,
 	return zeroOnErr(f.ImageRemoval, f.RecordRef("RemoveImage", ref))
 }
 
-func (f *Fake) PruneImages(_ context.Context, all bool) (dockerc.ImagePruneResult, error) {
-	return zeroOnErr(f.ImagePrune, f.record("PruneImages", all))
+func (f *Fake) PruneImages(ctx context.Context, all bool) (dockerc.ImagePruneResult, error) {
+	return zeroOnErr(f.ImagePrune, f.pruneErr(ctx, "PruneImages", all))
 }
 
 // PullImage validates like the real client (ValidPullRef: a reference with a
@@ -363,16 +370,28 @@ func (f *Fake) RemoveContainer(_ context.Context, id string) error {
 	return f.containerID("RemoveContainer", id)
 }
 
-func (f *Fake) PruneContainers(context.Context) (dockerc.ContainerPruneResult, error) {
-	return zeroOnErr(f.ContainerPrune, f.record("PruneContainers"))
+func (f *Fake) PruneContainers(ctx context.Context) (dockerc.ContainerPruneResult, error) {
+	return zeroOnErr(f.ContainerPrune, f.pruneErr(ctx, "PruneContainers"))
 }
 
 func (f *Fake) DiskUsageDetail(context.Context) (dockerc.DiskUsageDetail, error) {
 	return zeroOnErr(f.DiskDetail, f.record("DiskUsageDetail"))
 }
 
-func (f *Fake) PruneBuildCache(context.Context) (dockerc.BuildCachePruneResult, error) {
-	return zeroOnErr(f.BuildCachePrune, f.record("PruneBuildCache"))
+func (f *Fake) PruneBuildCache(ctx context.Context) (dockerc.BuildCachePruneResult, error) {
+	return zeroOnErr(f.BuildCachePrune, f.pruneErr(ctx, "PruneBuildCache"))
+}
+
+// pruneErr records a prune call and returns its injected failure, then the
+// PruneHook's.
+func (f *Fake) pruneErr(ctx context.Context, method string, args ...any) error {
+	if err := f.record(method, args...); err != nil {
+		return err
+	}
+	if f.PruneHook != nil {
+		return f.PruneHook(ctx, method)
+	}
+	return nil
 }
 
 // Provider implements dockerc.Provider. It records the profile of every For

@@ -34,3 +34,26 @@ func TestFakeDiskUsageDetailAndBuildCachePrune(t *testing.T) {
 		t.Errorf("PruneBuildCache after failure = %+v, %v", r, err)
 	}
 }
+
+func TestFakePruneHookRunsAfterRecording(t *testing.T) {
+	f := &Fake{}
+	boom := errors.New("boom")
+	var seen []string
+	f.PruneHook = func(_ context.Context, method string) error {
+		seen = append(seen, method)
+		if method == "PruneNetworks" {
+			return boom
+		}
+		return nil
+	}
+	ctx := context.Background()
+	_, _ = f.PruneContainers(ctx)
+	if _, err := f.PruneNetworks(ctx); !errors.Is(err, boom) {
+		t.Fatalf("PruneNetworks err = %v", err)
+	}
+	_, _ = f.PruneImages(ctx, false)
+	_, _ = f.PruneBuildCache(ctx)
+	if len(seen) != 4 || len(f.CallsTo("PruneNetworks")) != 1 {
+		t.Fatalf("seen = %v", seen)
+	}
+}

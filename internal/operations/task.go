@@ -37,7 +37,14 @@ type TaskRequest struct {
 	// profile, make SubmitTask fail with *TaskBlockedError. The check happens
 	// under the same mutex as the limits, so it cannot race the reservation.
 	RefuseWhileRunning []Action
-	Run                TaskFunc
+	// RefuseWhenProfileBusy makes SubmitTask fail with *TaskBlockedError while
+	// a colima job (start, stop, restart, create, update, delete or a
+	// Kubernetes verb: every job that holds the slot) runs on THIS profile. It
+	// is checked under the same mutex as the limits. An exclusive hold with no
+	// job (a config write) does not count. TaskBlockedError.JobID is read from
+	// the slot, which exists a moment before the job is readable.
+	RefuseWhenProfileBusy bool
+	Run                   TaskFunc
 }
 
 // emitAfterCancelWait bounds how long a line emitted after cancel waits for
@@ -62,6 +69,13 @@ func (m *Manager) SubmitTask(r TaskRequest) (JobSummary, error) {
 	if m.closed {
 		m.mu.Unlock()
 		return JobSummary{}, ErrClosed
+	}
+	if r.RefuseWhenProfileBusy {
+		if s, ok := m.slots[slotKey(r.Profile)]; ok && s.job != nil {
+			e := &TaskBlockedError{Action: s.job.action, Profile: s.job.profile, JobID: s.job.id}
+			m.mu.Unlock()
+			return JobSummary{}, e
+		}
 	}
 	for _, s := range m.slots {
 		if s.job != nil && slices.Contains(r.RefuseWhileRunning, s.job.action) {
