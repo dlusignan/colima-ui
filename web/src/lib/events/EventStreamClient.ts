@@ -22,12 +22,18 @@ interface Entry {
   filter?: EventFilter
 }
 
-const KNOWN: ReadonlySet<string> = new Set(['job.output', 'job.finished', 'metric'])
+const KNOWN: ReadonlySet<string> = new Set([
+  'job.output',
+  'job.finished',
+  'metric',
+  'docker.event',
+  'docker.events_dropped',
+])
 
 function matches(type: keyof EventMap, payload: Record<string, unknown>, f?: EventFilter) {
   if (!f) return true
   if (f.profile !== undefined && payload.profile !== f.profile) return false
-  if (f.jobId !== undefined && type !== 'metric' && payload.jobId !== f.jobId) return false
+  if (f.jobId !== undefined && type.startsWith('job.') && payload.jobId !== f.jobId) return false
   if (f.scope !== undefined && type === 'metric' && payload.scope !== f.scope) return false
   return true
 }

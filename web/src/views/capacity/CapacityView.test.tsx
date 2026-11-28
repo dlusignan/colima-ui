@@ -234,10 +234,11 @@ describe('CapacityView', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('polls the containers every 5 seconds while running', async () => {
+  it('polls the containers every 5 seconds while running and the stream is down', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const { getContainers } = mockApi()
+      fake.setState('reconnecting')
       renderView()
       await screen.findByRole('table', { name: 'Usage per container' })
       const before = getContainers.mock.calls.length
