@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
@@ -307,5 +308,32 @@ func TestFakeContainerRemoveAndPrune(t *testing.T) {
 	}
 	if n := len(f.CallsTo("PruneContainers")); n != 2 {
 		t.Errorf("recorded %d prune calls", n)
+	}
+}
+
+func TestFakeStreamEvents(t *testing.T) {
+	f := &Fake{EventList: []dockerc.Event{{Type: "image", Action: "pull"}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	var got []dockerc.Event
+	opened := 0
+	done := make(chan error, 1)
+	since := time.Unix(1700000000, 0)
+	go func() {
+		done <- f.StreamEvents(ctx, since, func(e dockerc.Event) { got = append(got, e) }, func() { opened++ })
+	}()
+	for len(f.CallsTo("StreamEvents")) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || len(got) != 1 || opened != 1 {
+		t.Fatalf("err %v, got %v, opened %d", err, got, opened)
+	}
+	if c := f.CallsTo("StreamEvents")[0]; c.Args[0] != since {
+		t.Fatalf("recorded %v", c.Args)
+	}
+	boom := errors.New("boom")
+	f.FailWith("StreamEvents", boom)
+	if err := f.StreamEvents(context.Background(), since, func(dockerc.Event) {}, nil); err != boom {
+		t.Fatalf("err = %v", err)
 	}
 }

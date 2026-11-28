@@ -27,13 +27,15 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
 
 var (
-	_ dockerc.Client   = (*Fake)(nil)
-	_ dockerc.Provider = (*Provider)(nil)
+	_ dockerc.Client        = (*Fake)(nil)
+	_ dockerc.EventStreamer = (*Fake)(nil)
+	_ dockerc.Provider      = (*Provider)(nil)
 )
 
 // Call is one recorded call. Method is the Client method name; Args are its
@@ -87,6 +89,14 @@ type Fake struct {
 	// both before use; they are not guarded.
 	PullLines []string
 	PullFunc  func(ctx context.Context, emit func(string)) error
+
+	// EventList is what StreamEvents emits, in order, before it waits for the
+	// context to end. EventsFunc, when set, replaces that: it receives the
+	// since time, the emit function and the opened callback (call it once the
+	// stream is open), and its return value is the stream's. Set both before
+	// use; they are not guarded.
+	EventList  []dockerc.Event
+	EventsFunc func(ctx context.Context, since time.Time, emit func(dockerc.Event), opened func()) error
 
 	mu    sync.Mutex
 	calls []Call
@@ -379,4 +389,24 @@ func (p *Provider) Profiles() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.profiles)
+}
+
+// StreamEvents records the call (the since time is its only argument) and
+// behaves as the Fake's EventList or EventsFunc say. Failing "StreamEvents"
+// with FailWith makes it return that error before opening.
+func (f *Fake) StreamEvents(ctx context.Context, since time.Time, emit func(dockerc.Event), opened func()) error {
+	if err := f.record("StreamEvents", since); err != nil {
+		return err
+	}
+	if f.EventsFunc != nil {
+		return f.EventsFunc(ctx, since, emit, opened)
+	}
+	if opened != nil {
+		opened()
+	}
+	for _, ev := range f.EventList {
+		emit(ev)
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }

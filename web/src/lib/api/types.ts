@@ -624,3 +624,41 @@ export interface MetricEvent {
   memoryBytes: number
   diskBytes: number | null
 }
+
+export type DockerEventType = 'container' | 'image' | 'volume' | 'network'
+
+export type DockerEventAction =
+  | 'create'
+  | 'start'
+  | 'die'
+  | 'stop'
+  | 'kill'
+  | 'oom'
+  | 'pause'
+  | 'unpause'
+  | 'destroy'
+  | 'health_status'
+  | 'pull'
+  | 'delete'
+  | 'tag'
+  | 'untag'
+  | 'connect'
+  | 'disconnect'
+
+/** SSE event "docker.event": a hint to refetch a Docker list, not state. */
+export interface DockerEvent {
+  profile: string
+  type: DockerEventType
+  action: DockerEventAction
+  /** Full 64 hex container id; container events only. */
+  id?: string
+  /** Plain text container name; container events only, absent when unknown. */
+  name?: string
+  /** Container die only, 0 to 255, absent when Docker gave none. */
+  exitCode?: number
+}
+
+/** SSE event "docker.events_dropped": refresh every Docker list of the profile. */
+export interface DockerEventsDropped {
+  profile: string
+}

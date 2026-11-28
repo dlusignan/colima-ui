@@ -1655,6 +1655,33 @@ Timestamps and `state` values use the same formats as the REST routes.
 
 `scope` is `vm` or a container id. For a container scope `diskBytes` can be `null`.
 
+**`docker.event`**: something changed in a profile's Docker engine. The backend follows the engine's own event stream for every running Docker profile and sends only this minimal shape. Treat it as a hint to refetch the matching list (containers, images, volumes or networks), not as state.
+
+```json
+{
+  "profile": "default",
+  "type": "container",
+  "action": "die",
+  "id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "name": "web",
+  "exitCode": 137
+}
+```
+
+1. `type` is `container`, `image`, `volume` or `network`.
+2. `action` is one of an allowlist per type, and an event with any other action is dropped by the server. Container: `create`, `start`, `die`, `stop`, `kill`, `oom`, `pause`, `unpause`, `destroy`, `health_status` (without the health value). Image: `pull`, `delete`, `tag`, `untag`. Volume: `create`, `destroy`. Network: `create`, `destroy`, `connect`, `disconnect`.
+3. `id` (the full 64 hex id) and `name` (plain text) appear for a container event only, and `name` is left out when Docker sent none or one that is not a valid name. `exitCode` (0 to 255) appears for a container `die` that has a numeric one. Image, volume and network events carry neither id nor name. No attribute, label, environment value or image name is ever sent.
+4. The same `type`, `action` and `id` is sent at most once per 250 ms for a profile; a repeat inside that window is dropped.
+5. Events from before the stream connected are not replayed, and events of a profile that is stopped are not sent.
+
+**`docker.events_dropped`**: some `docker.event` messages of the profile were lost, either because the server's queue for the profile overflowed (the oldest events are dropped) or because the engine stream was down and came back. Refresh every Docker list of that profile.
+
+```json
+{ "profile": "default" }
+```
+
+Both events are scoped by `profile` like the others, so a `?profile=` filter works, and they pass a `job` filter. If the engine's events are unavailable the rest of the API keeps working and the events resume by themselves when the engine is back.
+
 The `profile` field appears on every event so one connection can serve all views. Clients ignore event types they do not know.
 
 ## 6. What each view needs
