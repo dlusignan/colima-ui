@@ -15,10 +15,9 @@
   nav#toc a:hover { color:var(--accent); }
   nav#toc a.l3 { padding-left:14px; color:var(--muted); }
   main { flex:1; min-width:0; padding:24px clamp(16px,4vw,56px) 64px; }
-  .bar { display:flex; align-items:center; gap:12px; margin-bottom:8px; flex-wrap:wrap; }
+  .bar { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-bottom:8px; flex-wrap:wrap; }
   button { font:inherit; font-size:14px; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:var(--code); cursor:pointer; }
   button:hover { border-color:var(--accent); }
-  .hint { color:var(--muted); font-size:13px; }
   h1,h2,h3 { line-height:1.25; scroll-margin-top:12px; }
   h1 { font-size:2em; border-bottom:1px solid var(--line); padding-bottom:.3em; }
   h2 { font-size:1.5em; border-bottom:1px solid var(--line); padding-bottom:.3em; margin-top:2em; }
@@ -55,7 +54,6 @@
   <main>
     <div class="bar">
       <button id="pdf" type="button">Export PDF</button>
-      <span class="hint">Opens the print dialog: choose "Save as PDF" as the destination.</span>
     </div>
     <article id="doc">Loading…</article>
   </main>
