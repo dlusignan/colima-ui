@@ -30,6 +30,11 @@ type Options struct {
 	// ListTimeout bounds one profile list call, which runs on the loop
 	// goroutine. Default 10 s.
 	ListTimeout time.Duration
+	// OnSampling, when set, is called from the loop goroutine after every
+	// successful profile list with the names of the running Docker profiles
+	// (the ones being sampled). It must not block. The Docker events watcher
+	// follows this set.
+	OnSampling func(names []string)
 }
 
 // Sampler is the Metrics Sampler.
@@ -44,6 +49,7 @@ type Sampler struct {
 	listTO    time.Duration
 	logs      *logOnce
 	log       *slog.Logger
+	onSamples func([]string)
 
 	startOnce sync.Once
 	closeOnce sync.Once
@@ -91,7 +97,7 @@ func New(lister Lister, sources []Source, sink Sink, pub Publisher, opts Options
 	return &Sampler{
 		lister: lister, sources: sources, sink: sink, pub: pub,
 		clock: opts.Clock, interval: opts.Interval, listEvery: opts.ListEvery, listTO: opts.ListTimeout,
-		logs: newLogOnce(opts.Logger), log: opts.Logger,
+		logs: newLogOnce(opts.Logger), log: opts.Logger, onSamples: opts.OnSampling,
 		refresh: make(chan struct{}, 1),
 		known:   map[string]string{}, profs: map[string]*profState{},
 	}
@@ -252,6 +258,13 @@ func (s *Sampler) syncTargets(ctx context.Context) {
 		}
 	}
 	s.sampling = sampling
+	if s.onSamples != nil {
+		names := make([]string, 0, len(sampling))
+		for _, t := range sampling {
+			names = append(names, t.Name)
+		}
+		s.onSamples(names)
+	}
 }
 
 func (s *Sampler) forgetProfile(name string) {

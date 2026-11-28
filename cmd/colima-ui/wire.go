@@ -14,6 +14,7 @@ import (
 	"github.com/dlusignan/colima-ui/internal/colima"
 	"github.com/dlusignan/colima-ui/internal/config"
 	"github.com/dlusignan/colima-ui/internal/dockerc"
+	"github.com/dlusignan/colima-ui/internal/dockerevents"
 	"github.com/dlusignan/colima-ui/internal/events"
 	"github.com/dlusignan/colima-ui/internal/httpapi"
 	"github.com/dlusignan/colima-ui/internal/operations"
@@ -62,6 +63,9 @@ type app struct {
 	sampler *sampler.Sampler
 	// refresh asks the sampler to re-read the profile list (a field so tests can observe it).
 	refresh func()
+
+	// #198 docker events (one event stream per running Docker profile, followed from the sampler's profile list)
+	dockerEvents *dockerevents.Watcher
 
 	// #38 containers
 	containers dockerc.Provider
@@ -222,10 +226,16 @@ func newAppWith(runner colimaRunner, getenv func(string) string, homeDir, userCo
 	// need it. The cache is shared, so one client per profile serves both.
 	a.containers = dockerc.NewProvider(dockerc.NewColimaResolver(runner))
 	cache := sampler.NewClientCache(a.containers, sampler.RealClock{})
+
+	// #198 docker events
+	// Shares the sampler's client cache and follows the sampler's idea of which
+	// profiles run Docker, so a stopped or deleted profile ends its stream.
+	a.dockerEvents = dockerevents.New(cache, a.hub, dockerevents.Options{})
+
 	a.sampler = sampler.New(
 		sampler.ColimaLister{Runner: runner},
 		[]sampler.Source{sampler.NewContainerSource(cache), sampler.NewDiskSource(cache, sampler.RealClock{})},
-		a.store, a.hub, sampler.Options{})
+		a.store, a.hub, sampler.Options{OnSampling: a.dockerEvents.Sync})
 
 	a.refresh = a.sampler.Refresh
 
@@ -330,6 +340,13 @@ func (a *app) shutdown(ctx context.Context) error {
 	// #39 actions
 
 	// #38 containers
+
+	// #198 docker events
+	// Stopped first: it ends the streams and joins its goroutines, and Sync is a
+	// no-op afterwards, so the sampler cannot start one again.
+	if a.dockerEvents != nil {
+		a.dockerEvents.Stop()
+	}
 
 	// #23 metrics
 	if a.sampler != nil {
