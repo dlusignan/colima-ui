@@ -52,21 +52,47 @@ describe('container actions', () => {
   it.each([
     ['Exited (0) 3 minutes ago', 'exited', ['Start synthetic-web']],
     ['Exited (137) 3 minutes ago', 'exited', ['Start synthetic-web']],
-    ['Up 2 hours', 'running', ['Stop synthetic-web', 'Restart synthetic-web']],
-    ['Up 2 hours (Paused)', 'paused', []],
+    ['Up 2 hours', 'running', ['Pause synthetic-web', 'Stop synthetic-web', 'Restart synthetic-web']],
+    ['Up 2 hours (Paused)', 'paused', ['Unpause synthetic-web']],
     ['Created', 'created', []],
     ['Restarting (1) 5 seconds ago', 'restarting', []],
   ])('status %s offers the right buttons', async (status, state, expected) => {
     setup([make({ status, state })])
     await screen.findByRole('table')
-    const found = names().filter((n) => n && !n.startsWith('Logs'))
+    const found = names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Inspect'))
     expect(found).toEqual(expected)
+    expect(screen.getByRole('button', { name: 'Inspect synthetic-web' })).toBeInTheDocument()
   })
 
-  it('offers no actions for a row without a full id', async () => {
+  it('offers no actions and no inspect for a row without a full id', async () => {
     setup([make({ fullId: '' })])
     await screen.findByRole('table')
     expect(names().filter((n) => n && !n.startsWith('Logs'))).toEqual([])
+  })
+
+  it.each([
+    ['Pause', 'Up 2 hours', 'running', 'pause', 'Paused synthetic-web', /Freeze/],
+    ['Unpause', 'Up 2 hours (Paused)', 'paused', 'unpause', 'Unpaused synthetic-web', /Resume/],
+  ])('%s confirms, sends one request and toasts', async (label, status, state, route, toast, text) => {
+    const { act, user } = setup([make({ status, state })])
+    act.mockResolvedValue({ changed: true })
+    await user.click(await screen.findByRole('button', { name: `${label} synthetic-web` }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(text)).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+    await user.dblClick(within(dialog).getByRole('button', { name: label }))
+    expect(act).toHaveBeenCalledTimes(1)
+    expect(act).toHaveBeenCalledWith('dev', FULL, route)
+    expect(await screen.findByText(toast)).toBeInTheDocument()
+  })
+
+  it('shows the fixed conflict text for a refused pause', async () => {
+    const { act, user } = setup([make({})])
+    act.mockRejectedValue(new ApiError(409, 'conflict', 'SECRET server text'))
+    await user.click(await screen.findByRole('button', { name: 'Pause synthetic-web' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Pause' }))
+    expect((await screen.findAllByText(/refused to change/))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
   })
 
   it('confirms with Cancel focused, sends nothing on cancel, and the full id once on confirm', async () => {
@@ -76,7 +102,7 @@ describe('container actions', () => {
     await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText(/goes down briefly/)).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(act).not.toHaveBeenCalled()
 
@@ -187,5 +213,79 @@ describe('container groups', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
     expect(await screen.findByText('Stopped (1)')).toBeInTheDocument()
     expect(screen.queryByText('Running (1)')).not.toBeInTheDocument()
+  })
+})
+
+const DETAIL = {
+  id: 'aaaaaaaaaaaa',
+  fullId: FULL,
+  name: 'synthetic-web',
+  image: 'synthetic/web:1',
+  createdAt: '2026-01-01T00:00:00Z',
+  platform: 'linux',
+  state: { status: 'running', exitCode: 0, startedAt: '2026-01-01T00:00:00Z', finishedAt: null, health: null },
+  restartPolicy: { name: 'on-failure', maxRetries: 3 },
+  ports: [{ containerPort: 80, protocol: 'tcp', hostIp: '0.0.0.0', hostPort: 8080 }],
+  mounts: [{ type: 'bind', source: '/synthetic/src', destination: '/data', readWrite: false }],
+  networks: [{ name: 'synthetic-net', ipAddress: '10.0.0.2' }],
+  memoryLimitBytes: null,
+  cpuLimit: null,
+}
+
+describe('container inspect', () => {
+  it('loads once per opening, shows every group and passes axe', async () => {
+    const { user } = setup([make({})])
+    const get = vi.spyOn(api, 'getContainer').mockResolvedValue(DETAIL)
+    await user.click(await screen.findByRole('button', { name: 'Inspect synthetic-web' }))
+    const dialog = await screen.findByRole('dialog')
+    for (const h of ['State', 'Image', 'Ports', 'Mounts', 'Networks', 'Limits', 'Restart policy']) {
+      expect(await within(dialog).findByRole('heading', { name: h })).toBeInTheDocument()
+    }
+    expect(within(dialog).getByText(/on-failure, at most 3 retries/)).toBeInTheDocument()
+    expect(within(dialog).getAllByText('No limit')).toHaveLength(2)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get.mock.calls[0].slice(0, 2)).toEqual(['dev', FULL])
+    await expectNoA11yViolations(document.body)
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: 'Inspect synthetic-web' }))
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows a fixed error with Retry that requests again', async () => {
+    const { user } = setup([make({})])
+    const get = vi.spyOn(api, 'getContainer').mockRejectedValueOnce(new ApiError(500, 'internal', 'SECRET server text'))
+    get.mockResolvedValue(DETAIL)
+    await user.click(await screen.findByRole('button', { name: 'Inspect synthetic-web' }))
+    expect(await screen.findByText('The container could not be loaded.')).toBeInTheDocument()
+    expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
+    await expectNoA11yViolations(document.body)
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('heading', { name: 'State' })).toBeInTheDocument()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('port links', () => {
+  it('links only published tcp ports', async () => {
+    setup([
+      make({
+        ports: [
+          { containerPort: 80, protocol: 'tcp', hostIp: '0.0.0.0', hostPort: 8080 },
+          { containerPort: 53, protocol: 'udp', hostIp: '0.0.0.0', hostPort: 5353 },
+          { containerPort: 443, protocol: 'tcp', hostIp: null, hostPort: null },
+        ],
+      }),
+    ])
+    await screen.findByRole('table')
+    const link = screen.getByRole('link', { name: '8080:80/tcp' })
+    expect(link).toHaveAttribute('href', 'http://localhost:8080')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(link).toHaveAttribute('title', 'Open http://localhost:8080')
+    expect(screen.queryByRole('link', { name: /5353/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /443/ })).not.toBeInTheDocument()
+    expect(screen.getByText('443/tcp')).toBeInTheDocument()
+    expect(screen.getByText('5353:53/udp')).toBeInTheDocument()
   })
 })
