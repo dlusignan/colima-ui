@@ -36,6 +36,11 @@ type containerJSON struct {
 	// ComposeProject and ComposeService are "" for a container outside Compose.
 	ComposeProject string `json:"composeProject"`
 	ComposeService string `json:"composeService"`
+	// RestartCount, OOMKilled and ExitCode are null for a container that is
+	// created, past the enrichment cap, or whose inspect failed or timed out.
+	RestartCount *int  `json:"restartCount"`
+	OOMKilled    *bool `json:"oomKilled"`
+	ExitCode     *int  `json:"exitCode"`
 }
 
 // portJSON is one port of a container. HostIP and HostPort are null for a port
@@ -100,7 +105,7 @@ func portsJSON(in []dockerc.Port) []portJSON {
 // The route is stateless and reads usage live: it takes two stats rounds about
 // a second apart so CPU percent has a baseline.
 func WithContainers(gate ProfileGate, docker dockerc.Provider) Option {
-	c := &containerRoutes{gate: gate, docker: docker}
+	c := &containerRoutes{gate: gate, docker: docker, health: &healthCache{}}
 	return func(rt *Router) {
 		rt.Handle("GET /api/profiles/{name}/containers", c.list)
 	}
@@ -109,6 +114,7 @@ func WithContainers(gate ProfileGate, docker dockerc.Provider) Option {
 type containerRoutes struct {
 	gate   ProfileGate
 	docker dockerc.Provider
+	health *healthCache
 }
 
 // list checks the profile through the gate first, because the provider cannot
@@ -154,16 +160,22 @@ func (c *containerRoutes) list(w http.ResponseWriter, r *http.Request) error {
 		return dockerError("container stats", err)
 	}
 
+	health := c.health.enrich(ctx, name, client, list)
 	out := make([]containerJSON, 0, len(list))
-	for _, ct := range list {
+	for i, ct := range list {
 		u := usage[ct.ID] // a container that vanished mid-request keeps zeros
-		out = append(out, containerJSON{
+		cj := containerJSON{
 			ID: ct.ID, FullID: ct.FullID, Name: ct.Name, Image: ct.Image, State: ct.State,
 			CPUPercent: u.CPUPercent, MemoryBytes: u.MemoryBytes,
 			Status: ct.Status, CreatedAt: ct.Created.UTC().Format(time.RFC3339),
 			Ports:          portsJSON(ct.Ports),
 			ComposeProject: ct.ComposeProject, ComposeService: ct.ComposeService,
-		})
+		}
+		if h := health[i]; h != nil {
+			rc, oom, ec := h.RestartCount, h.OOMKilled, h.ExitCode
+			cj.RestartCount, cj.OOMKilled, cj.ExitCode = &rc, &oom, &ec
+		}
+		out = append(out, cj)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	writeJSON(w, http.StatusOK, map[string][]containerJSON{"containers": out})

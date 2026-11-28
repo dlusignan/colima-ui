@@ -82,6 +82,11 @@ type Fake struct {
 	// RemoveContainer call is recorded and valid (method is the Client method
 	// name); a non-nil error it returns is the call's error, and it may block
 	// until ctx ends. Set both before use; they are not guarded.
+	//
+	// ContainerDetails answers InspectContainer by full id after
+	// ContainerDetailFunc and before ContainerDetail, so a test can set restart
+	// count, OOM flag and exit code per container. Read as is, not guarded.
+	ContainerDetails    map[string]dockerc.ContainerDetail
 	ContainerDetailFunc func(id string) (dockerc.ContainerDetail, bool)
 	ContainerHook       func(ctx context.Context, method, id string) error
 
@@ -422,6 +427,9 @@ func (f *Fake) InspectContainer(ctx context.Context, id string) (dockerc.Contain
 		if d, ok := f.ContainerDetailFunc(id); ok {
 			return d, nil
 		}
+	}
+	if d, ok := f.ContainerDetails[id]; ok {
+		return d, nil
 	}
 	return f.ContainerDetail, nil
 }

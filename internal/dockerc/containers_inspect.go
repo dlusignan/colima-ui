@@ -51,6 +51,8 @@ type ContainerDetail struct {
 	Platform     string // plain token or ""
 	Status       string // plain token: "running", "paused", "exited", ...
 	ExitCode     int
+	RestartCount int       // never negative
+	OOMKilled    bool      // the last run was killed for running out of memory
 	StartedAt    time.Time // zero when never started
 	FinishedAt   time.Time // zero when still running or never run
 	Health       string    // plain token or "" when the container has no health check
@@ -129,9 +131,12 @@ type rawContainerInspect struct {
 	Created  string `json:"Created"`
 	Name     string `json:"Name"`
 	Platform string `json:"Platform"`
-	State    struct {
+	// RestartCount is the engine's count of automatic restarts.
+	RestartCount int `json:"RestartCount"`
+	State        struct {
 		Status     string `json:"Status"`
 		ExitCode   int    `json:"ExitCode"`
+		OOMKilled  bool   `json:"OOMKilled"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
 		Health     *struct {
@@ -174,6 +179,7 @@ func (r rawContainerInspect) detail() ContainerDetail {
 		ID: shortID(r.ID), FullID: r.ID, Name: containerLabel(trimSlash(r.Name), r.ID),
 		Created: parseDockerTime(r.Created), Platform: plainToken(r.Platform),
 		Status: plainToken(r.State.Status), ExitCode: r.State.ExitCode,
+		OOMKilled: r.State.OOMKilled, RestartCount: max(r.RestartCount, 0),
 		StartedAt: parseDockerTime(r.State.StartedAt), FinishedAt: parseDockerTime(r.State.FinishedAt),
 		RestartName: plainToken(r.HostConfig.RestartPolicy.Name), RestartRetry: r.HostConfig.RestartPolicy.MaximumRetryCount,
 		Ports: []Port{}, Mounts: []ContainerMount{}, Networks: []ContainerNetwork{},

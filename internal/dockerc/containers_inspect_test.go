@@ -245,3 +245,25 @@ func TestPlainTextRejectsLookalikeSpaces(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectContainerRestartCountAndOOM(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		count       int
+		oom         bool
+		exit        int
+	}{
+		{"set", `"RestartCount":5,"State":{"OOMKilled":true,"ExitCode":137}`, 5, true, 137},
+		{"negative", `"RestartCount":-3`, 0, false, 0},
+		{"absent", `"State":{}`, 0, false, 0},
+	} {
+		c, _, _ := recordingDocker(t, 200, `{"Id":"`+synthID64+`",`+tc.reply+`}`)
+		d, err := c.InspectContainer(context.Background(), synthID64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.RestartCount != tc.count || d.OOMKilled != tc.oom || d.ExitCode != tc.exit {
+			t.Fatalf("%s: %+v", tc.name, d)
+		}
+	}
+}

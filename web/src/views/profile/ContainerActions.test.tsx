@@ -29,6 +29,9 @@ const make = (over: Partial<Container>): Container => ({
   ports: [],
   composeProject: '',
   composeService: '',
+  restartCount: null,
+  oomKilled: null,
+  exitCode: null,
   ...over,
 })
 
@@ -264,7 +267,7 @@ const DETAIL = {
   image: 'synthetic/web:1',
   createdAt: '2026-01-01T00:00:00Z',
   platform: 'linux',
-  state: { status: 'running', exitCode: 0, startedAt: '2026-01-01T00:00:00Z', finishedAt: null, health: null },
+  state: { status: 'running', exitCode: 0, restartCount: 0, oomKilled: false, startedAt: '2026-01-01T00:00:00Z', finishedAt: null, health: null },
   restartPolicy: { name: 'on-failure', maxRetries: 3 },
   ports: [{ containerPort: 80, protocol: 'tcp', hostIp: '0.0.0.0', hostPort: 8080 }],
   mounts: [{ type: 'bind', source: '/synthetic/src', destination: '/data', readWrite: false }],

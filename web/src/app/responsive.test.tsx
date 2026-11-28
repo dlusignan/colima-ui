@@ -71,6 +71,9 @@ describe('responsive layout', () => {
           ports: [],
           composeProject: '',
           composeService: '',
+          restartCount: null,
+          oomKilled: null,
+          exitCode: null,
         },
       ],
     })

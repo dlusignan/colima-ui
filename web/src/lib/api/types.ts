@@ -213,6 +213,12 @@ export interface Container {
   composeProject: string
   /** Compose service label, validated; empty when unknown. */
   composeService: string
+  /** Automatic restarts so far; null when unknown (created, over the cap, or the read failed). */
+  restartCount: number | null
+  /** The last run was killed for running out of memory; null when unknown. */
+  oomKilled: boolean | null
+  /** Exit code of the last run; null when unknown. */
+  exitCode: number | null
 }
 
 export interface ContainerList {
@@ -372,6 +378,8 @@ export interface BuildCachePruneResult {
 export interface ContainerStateDetail {
   status: string
   exitCode: number
+  restartCount: number
+  oomKilled: boolean
   startedAt: string | null
   finishedAt: string | null
   health: string | null
