@@ -10,6 +10,7 @@ import { logPath } from '@/views/log/logPath'
 const ACTION_LABEL: Record<string, string> = {
   'image-pull': 'image pull',
   'cache-prune': 'download cache clear',
+  'docker-cleanup': 'docker clean-up',
   'kubernetes-start': 'kubernetes start',
   'kubernetes-stop': 'kubernetes stop',
   'kubernetes-reset': 'kubernetes reset',

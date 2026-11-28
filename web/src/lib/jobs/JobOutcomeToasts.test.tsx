@@ -86,6 +86,13 @@ describe('JobOutcomeToasts', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('default: image pull cancelled')
   })
 
+  it('names a Docker clean-up in plain words', async () => {
+    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_d', action: 'docker-cleanup' }))
+    const { stream } = setup()
+    await emit(stream, finished({ jobId: 'j_d', state: 'succeeded', exitCode: 0 }))
+    expect(await screen.findByRole('status')).toHaveTextContent('default: docker clean-up succeeded')
+  })
+
   it('names a global cache clear without a profile prefix or a log link', async () => {
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_c', profile: '', action: 'cache-prune' }))
     const { stream } = setup()

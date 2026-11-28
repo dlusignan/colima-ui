@@ -12,6 +12,9 @@ import type {
   BuildCachePruneRequest,
   BuildCachePruneResult,
   ContainerPruneRequest,
+  DockerCleanupAccepted,
+  DockerCleanupPreview,
+  DockerCleanupRequest,
   DockerUsage,
   DockerUsageCategory,
   ContainerPruneResult,
@@ -311,6 +314,24 @@ export const dockerUsageShape = {
   volumes: { shape: dockerUsageCategoryShape },
   buildCache: { shape: dockerUsageCategoryShape },
 } as const satisfies Record<keyof DockerUsage, Kind>
+
+export const dockerCleanupPreviewShape = {
+  containers: { shape: { count: 'number', bytes: 'number|null' } },
+  networks: { shape: { count: 'number' } },
+  images: { shape: { count: 'number', bytes: 'number|null' } },
+  buildCache: { shape: { bytes: 'number|null' } },
+} as const satisfies Record<keyof DockerCleanupPreview, Kind>
+
+export const dockerCleanupRequestShape = {
+  confirm: 'string',
+} as const satisfies Record<keyof DockerCleanupRequest, Kind>
+
+export const dockerCleanupAcceptedShape = {
+  jobId: 'string',
+  action: 'string',
+  profile: 'string',
+  state: 'string',
+} as const satisfies Record<keyof DockerCleanupAccepted, Kind>
 
 export const buildCachePruneRequestShape = {
   confirm: 'string',
