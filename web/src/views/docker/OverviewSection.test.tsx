@@ -150,4 +150,59 @@ describe('overview section', () => {
     expect(await screen.findByText('Total 0 B')).toBeInTheDocument()
     expect(screen.getByText('None')).toBeInTheDocument()
   })
+
+  it('renders the engine details, marks the default runtime and shows Yes or No', async () => {
+    const { getEngine } = setup()
+    getEngine.mockResolvedValue({
+      ...engine,
+      daemon: { ...engine.daemon, runtimes: ['runc', 'crun'], defaultRuntime: 'crun', rootless: true },
+    })
+    await screen.findByText('Engine details')
+    const section = screen.getByRole('heading', { name: 'Engine details' }).parentElement!
+    const fact = (label: string) => within(section).getByText(label).nextElementSibling
+    expect(fact('Storage driver')).toHaveTextContent('overlay2')
+    expect(fact('Logging driver')).toHaveTextContent('json-file')
+    expect(fact('Cgroup driver')).toHaveTextContent('systemd')
+    expect(fact('Cgroup version')).toHaveTextContent('2')
+    expect(fact('Kernel')).toHaveTextContent('6.8.0-synthetic')
+    expect(fact('Operating system')).toHaveTextContent('Synthetic Linux')
+    expect(fact('Runtimes')).toHaveTextContent('runc, crun (default)')
+    expect(fact('Rootless')).toHaveTextContent('Yes')
+    expect(fact('Live restore')).toHaveTextContent('No')
+  })
+
+  it('shows unknown for empty values and renders markup as text', async () => {
+    const { getEngine, container } = setup()
+    getEngine.mockResolvedValue({
+      ...engine,
+      daemon: { ...engine.daemon, storageDriver: '', runtimes: [], kernelVersion: '<img src=x onerror=alert(1)>' },
+    })
+    await screen.findByText('Engine details')
+    const section = screen.getByRole('heading', { name: 'Engine details' }).parentElement!
+    expect(within(section).getByText('Storage driver').nextElementSibling).toHaveTextContent('unknown')
+    expect(within(section).getByText('Runtimes').nextElementSibling).toHaveTextContent('unknown')
+    expect(within(section).getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('shows no notice for an ok verdict and makes no extra request', async () => {
+    const { getEngine, container } = setup()
+    await screen.findByText('Engine details')
+    expect(container.querySelector('section[aria-labelledby="overview-heading"] [role="status"]')).toBeNull()
+    expect(getEngine).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['engine_old', 'This Docker engine is older than the API Colima UI uses (1.41). Some actions may fail.'],
+    ['client_old', 'This Docker engine needs a newer API than Colima UI uses (1.41). Some actions may fail.'],
+    ['unknown', 'Colima UI could not compare its API version (1.41) with the Docker engine'],
+  ] as const)('shows a status notice for %s', async (status, text) => {
+    const { getEngine, container } = setup()
+    getEngine.mockResolvedValue({ ...engine, compatibility: { status, clientApiVersion: '1.41' } })
+    const notice = await screen.findByText(new RegExp(text.replace(/[().]/g, '\\$&')))
+    expect(notice.closest('[role="status"]')).not.toBeNull()
+    expect(notice).toHaveTextContent('Engine API 1.46')
+    if (status !== 'engine_old') expect(notice).toHaveTextContent('minimum 1.24')
+    await expectNoA11yViolations(container)
+  })
 })

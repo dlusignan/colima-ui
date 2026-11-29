@@ -151,6 +151,7 @@ describe('volumes section', () => {
     expect(screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent])).toEqual([
       ['H2', 'Docker: dev'],
       ['H3', 'Overview'],
+      ['H4', 'Engine details'],
       ['H4', 'Disk usage'],
       ['H3', 'Disk usage'],
       ['H3', 'Images'],
