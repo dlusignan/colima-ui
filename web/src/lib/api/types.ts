@@ -279,6 +279,41 @@ export interface CachePruneAccepted extends JobRef {
 /** The four project verbs of docs/api.md 3.43. */
 export type ComposeVerb = 'start' | 'stop' | 'restart' | 'remove'
 
+/** One dependency edge of a Compose service (docs/api.md 3.47). */
+export interface ComposeDependency {
+  service: string
+  condition: 'service_started' | 'service_healthy' | 'service_completed_successfully'
+}
+
+/** One container of a Compose service (docs/api.md 3.47). */
+export interface ComposeProjectContainer {
+  id: string
+  fullId: string
+  name: string
+  state: string
+  /** `null` for no health check or unknown. */
+  health: string | null
+  /** `null` when unknown, never 0 by default. */
+  restartCount: number | null
+}
+
+/** One service of a Compose project; `containers` is empty for a service only named in a `depends_on`. */
+export interface ComposeProjectService {
+  name: string
+  dependsOn: ComposeDependency[]
+  containers: ComposeProjectContainer[]
+  running: number
+  total: number
+}
+
+/** `GET /api/profiles/{name}/compose/{project}` (docs/api.md 3.47). */
+export interface ComposeProject {
+  project: string
+  services: ComposeProjectService[]
+  /** Members without a valid service label. */
+  ungrouped: number
+}
+
 /**
  * The 202 answer of a Compose project job (docs/api.md 3.43): a task job to
  * follow like an image pull.

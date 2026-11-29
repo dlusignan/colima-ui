@@ -129,7 +129,7 @@ For `422`, `details.fields` maps each rejected field name to a message. The volu
 
 ## 3. Routes
 
-There are 59 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 60 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -192,6 +192,7 @@ There are 59 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/compose/{project}/stop` | Stop every container of a Compose project as a job, dependants first (3.43) |
 | `POST` | `/api/profiles/{name}/compose/{project}/restart` | Stop, then start, a Compose project as a job (3.43) |
 | `POST` | `/api/profiles/{name}/compose/{project}/remove` | Remove the containers of a stopped Compose project as a job; needs a confirmation text (3.43) |
+| `GET` | `/api/profiles/{name}/compose/{project}` | Read one Compose project: services, dependencies and container states (3.47) |
 | `GET` | `/api/events` | Server Sent Events stream |
 
 ### 3.1 `GET /healthz`
@@ -1839,6 +1840,39 @@ Response `200`:
 Errors, on top of the shared ones of 1.3: `404 not_found` (image, `details.name` is the validated reference), `409 conflict` (name in use, host port in use, or Docker's `409`), `409 invalid_state` (VM not running or not Docker), `409 profile_busy`, `422 invalid_request` (fields above, or Docker's `400`) and `502 docker_unavailable`. Docker's error text is never returned or logged.
 
 Audit: one action log row `docker.image.run` per request that reaches Docker, with the detail `image=<reference> ports=<n> env=<n> volumes=<n> container=<12 hex, none or unknown> started=<true|false>`. The outcome is `failed` when the create or the start failed. **Environment names and values are never written to the action log, to the logs or to any error answer**: only their count is. A refused request (steps 1 to 4 of 1.3, the body, validation) writes no row.
+
+### 3.47 `GET /api/profiles/{name}/compose/{project}`
+
+Token: yes. Request body: none (empty only; anything else, `{}` included, is `400 bad_request`). Reads one Compose project as a whole, for a project page. It is a read: no busy check (it answers while a job holds the profile's slot) and no action log row, and clients must not poll it faster than the container list (3.10). `{project}` follows 3.43: a name that does not match `^[a-z0-9][a-z0-9_-]*$` or is over 64 characters is `404 not_found` before the profile is read and before any Docker call, and a valid name with no containers is `404 not_found` too.
+
+The members are found as in 3.43 (the project label filter, checked again; one-off `compose run` containers are not members; more than 200 members is `409 invalid_state` with `details.reason` `project_too_large` and `details.limit` `200`). The route then makes one inspect call per member for health and restart count, at most 100 members, 8 at a time, under one shared 3 second budget. A member in state `created`, past the cap, or whose inspect failed or timed out has `null` for both fields: never `0` by default. Results are cached per profile, full id and state for 10 seconds, like the list enrichment (failures are not cached), so a second read within 10 seconds makes no inspect call. Only allowlisted fields are returned; environment, command, labels and mounts are never read.
+
+Response `200`:
+
+```json
+{
+  "project": "shop",
+  "services": [
+    {
+      "name": "db",
+      "dependsOn": [],
+      "containers": [
+        { "id": "0123456789ab", "fullId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "shop-db-1", "state": "running", "health": "healthy", "restartCount": 0 }
+      ],
+      "running": 1,
+      "total": 1
+    },
+    { "name": "web", "dependsOn": [{ "service": "db", "condition": "service_healthy" }], "containers": [], "running": 0, "total": 0 }
+  ],
+  "ungrouped": 0
+}
+```
+
+1. `services` has one entry per service named by a member's service label, plus any service named in a `depends_on` that has no container (listed with `containers: []`, `running` and `total` `0`), sorted by name. A service name must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` (at most 64 characters); a member whose service label is missing or invalid counts under `ungrouped` and appears in no service.
+2. `dependsOn` is deduplicated by service, sorted by service, and uses only valid service names and the conditions `service_started`, `service_healthy` and `service_completed_successfully`. An entry whose condition is none of these is dropped (the project jobs, 3.43, read it as `service_started`; this route does not); a missing condition is `service_started`. The edges of all containers of a service are merged (they share the label), and when two name the same dependency the stronger condition wins (`service_completed_successfully`, then `service_healthy`, then `service_started`).
+3. `containers` are sorted by name (then full id). `id` is the first 12 characters of `fullId`, `name` is the plain container name or the short id, and `state` is Docker's list state word. `health` is Docker's health status (`starting`, `healthy`, `unhealthy`) and `null` for a container without a health check or an unknown one; `restartCount` is never negative and `null` when unknown. `running` counts the containers whose state is `running`; `total` counts all of them.
+
+Errors, on top of the shared ones of 1.3: `404` `not_found` (invalid project name, or no containers), `409` `invalid_state` (the VM is not running, the profile does not use Docker, or `details.reason` `project_too_large`), `400` `bad_request` (a body), `502` `docker_unavailable` (the containers could not be listed). Docker's error text is never returned.
 
 ## 4. Routes that do not exist
 

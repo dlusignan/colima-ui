@@ -58,6 +58,10 @@ func ValidComposeProject(name string) bool {
 	return len(name) <= maxComposeNameLen && composeProjectPattern.MatchString(name)
 }
 
+// ValidComposeService reports whether name can be a Compose service name:
+// ^[A-Za-z0-9][A-Za-z0-9._-]*$ and at most 64 bytes.
+func ValidComposeService(name string) bool { return validComposeService(name) }
+
 func validComposeService(s string) bool {
 	return len(s) <= maxComposeNameLen && composeServicePattern.MatchString(s)
 }
@@ -66,6 +70,11 @@ func validComposeService(s string) bool {
 type ComposeDependency struct {
 	Service   string // a valid service name
 	Condition string // ConditionStarted, ConditionHealthy or ConditionCompleted
+	// Unknown is true when the label named a condition that is none of the
+	// three (so Condition fell back to ConditionStarted for the project jobs)
+	// and no other entry for the service named a known one. The project read
+	// route drops such an edge; the jobs ignore the flag.
+	Unknown bool
 }
 
 // ComposeMember is one container of a Compose project as the project jobs see
@@ -118,12 +127,20 @@ func parseDependsOn(label string) []ComposeDependency {
 		if !validComposeService(svc) {
 			continue
 		}
-		cond := ConditionStarted
-		if len(parts) > 1 && (parts[1] == ConditionHealthy || parts[1] == ConditionCompleted) {
-			cond = parts[1]
+		cond, unknown := ConditionStarted, false
+		if len(parts) > 1 {
+			switch parts[1] {
+			case ConditionHealthy, ConditionCompleted:
+				cond = parts[1]
+			case ConditionStarted, "":
+			default:
+				unknown = true
+			}
 		}
 		if i, ok := index[svc]; ok {
-			if out[i].Condition == ConditionStarted {
+			if out[i].Unknown && !unknown {
+				out[i].Condition, out[i].Unknown = cond, false
+			} else if out[i].Condition == ConditionStarted && !unknown {
 				out[i].Condition = cond
 			}
 			continue
@@ -132,7 +149,7 @@ func parseDependsOn(label string) []ComposeDependency {
 			break
 		}
 		index[svc] = len(out)
-		out = append(out, ComposeDependency{Service: svc, Condition: cond})
+		out = append(out, ComposeDependency{Service: svc, Condition: cond, Unknown: unknown})
 	}
 	return out
 }
