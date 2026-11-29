@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/client'
 import { api } from '@/lib/api/endpoints'
@@ -16,6 +16,7 @@ import { PullBanner } from './PullBanner'
 import { PullImageDialog } from './PullImageDialog'
 import { RemoveImageDialog, type RemoveChoice } from './RemoveImageDialog'
 import { RowActions } from './RowActions'
+import { RunImageDialog } from './RunImageDialog'
 import { SectionError, noteClass } from './SectionState'
 import { SectionToolbar } from './SectionToolbar'
 import { TagImageDialog } from './TagImageDialog'
@@ -47,6 +48,15 @@ export function ImagesSection({ profile }: { profile: Profile }) {
   const toast = useToast()
   const list = query.data?.images
   // Dialogs hold the image id and read the row from the current list, so they follow its refreshes.
+  const [runningId, setRunningId] = useState<string | null>(null)
+  const runButton = useRef<HTMLElement | null>(null)
+  const runReason = !running
+    ? 'Start the profile to run images.'
+    : profile.runtime !== 'docker'
+      ? 'This profile does not use the Docker runtime.'
+      : profile.activeJobId !== null
+        ? 'A start, stop or restart is running on this profile.'
+        : undefined
   const [tagging, setTagging] = useState<string | null>(null)
   const [inspecting, setInspecting] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
@@ -172,6 +182,15 @@ export function ImagesSection({ profile }: { profile: Profile }) {
                       object={img.tags[0] ?? `image ${shortImageId(img.id)}`}
                       actions={[
                         { id: 'inspect', label: 'Inspect', onSelect: () => setInspecting(shortImageId(img.id)) },
+                        {
+                          id: 'run',
+                          label: 'Run',
+                          disabledReason: runReason,
+                          onSelect: () => {
+                            runButton.current = document.activeElement as HTMLElement | null
+                            setRunningId(shortImageId(img.id))
+                          },
+                        },
                         { id: 'tag', label: 'Tag', onSelect: () => setTagging(shortImageId(img.id)) },
                         {
                           id: 'remove',
@@ -210,6 +229,7 @@ export function ImagesSection({ profile }: { profile: Profile }) {
         onOpenChange={setPulling}
         onStarted={pulls.track}
       />
+      <RunImageDialog profile={profile.name} image={byId(runningId)} onClose={() => setRunningId(null)} returnFocus={runButton} />
       <TagImageDialog profile={profile.name} image={byId(tagging)} onClose={() => setTagging(null)} />
       <ImageInspectDialog profile={profile.name} image={inspecting} onClose={() => setInspecting(null)} />
       <RemoveImageDialog image={byId(removing)} onClose={() => setRemoving(null)} onConfirm={startRemove} />

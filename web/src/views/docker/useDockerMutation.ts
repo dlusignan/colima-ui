@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/client'
 import { queryKeys } from '@/lib/api/keys'
+import type { ToastApi } from '@/lib/toast/context'
 import { useToast } from '@/lib/toast/useToast'
 import { describeDockerError } from './describeDockerError'
 
@@ -15,6 +16,8 @@ export interface DockerMutationOptions<TVars, TData> {
   mutationFn: (vars: TVars) => Promise<TData>
   /** Success toast title. */
   successTitle: (data: TData, vars: TVars) => string
+  /** Replaces the default success toast (a toast with an action, or one of another kind). */
+  showSuccess?: (data: TData, vars: TVars, toast: ToastApi) => void
   /** Error toast title and the text used when the error carries nothing readable, e.g. "Could not remove volume". */
   errorTitle: (vars: TVars) => string
   /** Stable name of the action, part of the dedupe key ("volume-remove"). */
@@ -53,7 +56,8 @@ export function useDockerMutation<TVars = void, TData = unknown>(
   const mutation = useMutation<TData, unknown, TVars>({
     mutationFn: options.mutationFn,
     onSuccess: (data, vars) => {
-      toast.success({ title: options.successTitle(data, vars) })
+      if (options.showSuccess) options.showSuccess(data, vars, toast)
+      else toast.success({ title: options.successTitle(data, vars) })
       options.onSuccess?.(data, vars)
     },
     onError: (error, vars) => {
