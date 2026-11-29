@@ -40,6 +40,20 @@ const engine: EngineInfo = {
   containers: { total: 5, running: 3, paused: 0, stopped: 2 },
   images: 7,
   diskUsage: { imagesBytes: 2 * 1024 ** 3, containersBytes: 1024 ** 2, volumesBytes: 512 * 1024 ** 2, buildCacheBytes: 0, layersBytes: 1024 ** 3 },
+  daemon: {
+    storageDriver: 'overlay2',
+    loggingDriver: 'json-file',
+    cgroupDriver: 'systemd',
+    cgroupVersion: '2',
+    kernelVersion: '6.8.0-synthetic',
+    operatingSystem: 'Synthetic Linux',
+    runtimes: ['runc'],
+    defaultRuntime: 'runc',
+    rootless: false,
+    liveRestore: false,
+    minApiVersion: '1.24',
+  },
+  compatibility: { status: 'ok', clientApiVersion: '1.41' },
 }
 
 function setup(profile: Profile = profileFixture({ name: 'dev', status: 'running' })) {

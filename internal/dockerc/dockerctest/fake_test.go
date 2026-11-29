@@ -3,6 +3,7 @@ package dockerctest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +107,7 @@ func TestFakeReturnsZeroValuesOnInjectedError(t *testing.T) {
 	if v, err := f.Images(ctx); err == nil || v != nil {
 		t.Errorf("Images = %v, %v", v, err)
 	}
-	if v, err := f.Info(ctx); err == nil || v != (dockerc.Engine{}) {
+	if v, err := f.Info(ctx); err == nil || !reflect.DeepEqual(v, dockerc.Engine{}) {
 		t.Errorf("Info = %v, %v", v, err)
 	}
 	if v, err := f.DiskUsage(ctx); err == nil || v.LayersBytes != 0 {

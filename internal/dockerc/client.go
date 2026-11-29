@@ -111,6 +111,10 @@ type Engine struct {
 	MemoryBytes int64
 	Containers  ContainerCounts
 	Images      int
+	Daemon      Daemon
+	// Compatibility is the verdict (CompatOK and so on) computed from the raw
+	// /version values, before sanitising.
+	Compatibility string
 }
 
 // Client reads from the Docker engine of one profile.
@@ -122,7 +126,8 @@ type Client interface {
 	Stats(ctx context.Context, id string) (Reading, error)
 	DiskUsage(ctx context.Context) (DiskUsage, error)
 	// Info reads the engine facts from /info and /version. Only the fields
-	// of Engine are decoded.
+	// of Engine are decoded (including the Daemon summary and the
+	// Compatibility verdict), and every string is plain text or "".
 	Info(ctx context.Context) (Engine, error)
 	// Images lists all images. The in-use count comes from the container
 	// list, not from Docker's images Containers field, which is -1 on API

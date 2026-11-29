@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	apiVersion       = "v1.41"
+	apiVersion       = "v" + ClientAPIVersion
 	listTimeout      = 5 * time.Second
 	statsTimeout     = 5 * time.Second
 	diskUsageTimeout = 15 * time.Second
@@ -392,21 +392,33 @@ func (c *httpClient) Info(ctx context.Context) (Engine, error) {
 		ContainersPaused  int    `json:"ContainersPaused"`
 		ContainersStopped int    `json:"ContainersStopped"`
 		Images            int    `json:"Images"`
+		Driver            string `json:"Driver"`
+		LoggingDriver     string `json:"LoggingDriver"`
+		CgroupDriver      string `json:"CgroupDriver"`
+		CgroupVersion     string `json:"CgroupVersion"`
+		KernelVersion     string `json:"KernelVersion"`
+		OperatingSystem   string `json:"OperatingSystem"`
+		// Only the keys are used; the runtime paths are never decoded.
+		Runtimes           map[string]json.RawMessage `json:"Runtimes"`
+		DefaultRuntime     string                     `json:"DefaultRuntime"`
+		SecurityOptions    []string                   `json:"SecurityOptions"`
+		LiveRestoreEnabled bool                       `json:"LiveRestoreEnabled"`
 	}
 	if err := c.get(ctx, c.listTimeout, "/info", nil, &raw); err != nil {
 		return Engine{}, remapNotFound(err)
 	}
 	var ver struct {
-		APIVersion string `json:"ApiVersion"`
+		APIVersion    string `json:"ApiVersion"`
+		MinAPIVersion string `json:"MinAPIVersion"`
 	}
 	if err := c.get(ctx, c.listTimeout, "/version", nil, &ver); err != nil {
 		return Engine{}, remapNotFound(err)
 	}
 	return Engine{
-		Version:     raw.ServerVersion,
-		APIVersion:  ver.APIVersion,
-		OS:          raw.OSType,
-		Arch:        raw.Architecture,
+		Version:     daemonText(raw.ServerVersion, maxDaemonText),
+		APIVersion:  daemonText(ver.APIVersion, maxDaemonText),
+		OS:          daemonText(raw.OSType, maxDaemonText),
+		Arch:        daemonText(raw.Architecture, maxDaemonText),
 		CPUs:        raw.NCPU,
 		MemoryBytes: raw.MemTotal,
 		Containers: ContainerCounts{
@@ -414,6 +426,12 @@ func (c *httpClient) Info(ctx context.Context) (Engine, error) {
 			Paused: raw.ContainersPaused, Stopped: raw.ContainersStopped,
 		},
 		Images: raw.Images,
+		// The verdict uses the raw versions: a hostile minimum must read as
+		// unknown, not as an absent one.
+		Compatibility: CompatibilityStatus(ver.APIVersion, ver.MinAPIVersion),
+		Daemon: daemonFromWire(raw.Driver, raw.LoggingDriver, raw.CgroupDriver, raw.CgroupVersion,
+			raw.KernelVersion, raw.OperatingSystem, raw.Runtimes, raw.DefaultRuntime,
+			raw.SecurityOptions, raw.LiveRestoreEnabled, ver.MinAPIVersion),
 	}, nil
 }
 

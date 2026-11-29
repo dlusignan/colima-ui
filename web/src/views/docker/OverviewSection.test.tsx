@@ -30,6 +30,20 @@ const engine: EngineInfo = {
     buildCacheBytes: 0,
     layersBytes: 1024 ** 3,
   },
+  daemon: {
+    storageDriver: 'overlay2',
+    loggingDriver: 'json-file',
+    cgroupDriver: 'systemd',
+    cgroupVersion: '2',
+    kernelVersion: '6.8.0-synthetic',
+    operatingSystem: 'Synthetic Linux',
+    runtimes: ['runc'],
+    defaultRuntime: 'runc',
+    rootless: false,
+    liveRestore: false,
+    minApiVersion: '1.24',
+  },
+  compatibility: { status: 'ok', clientApiVersion: '1.41' },
 }
 
 function setup(profile: Profile = profileFixture({ name: 'dev', status: 'running' })) {

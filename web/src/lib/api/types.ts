@@ -712,6 +712,27 @@ export interface EngineDiskUsage {
   layersBytes: number
 }
 
+export interface EngineDaemon {
+  storageDriver: string
+  loggingDriver: string
+  cgroupDriver: string
+  cgroupVersion: string
+  kernelVersion: string
+  operatingSystem: string
+  runtimes: string[]
+  defaultRuntime: string
+  rootless: boolean
+  liveRestore: boolean
+  minApiVersion: string
+}
+
+export type EngineCompatibilityStatus = 'ok' | 'engine_old' | 'client_old' | 'unknown'
+
+export interface EngineCompatibility {
+  status: EngineCompatibilityStatus
+  clientApiVersion: string
+}
+
 export interface EngineInfo {
   version: string
   apiVersion: string
@@ -722,6 +743,8 @@ export interface EngineInfo {
   containers: EngineContainers
   images: number
   diskUsage: EngineDiskUsage
+  daemon: EngineDaemon
+  compatibility: EngineCompatibility
 }
 
 export interface SshConfigEntry {
