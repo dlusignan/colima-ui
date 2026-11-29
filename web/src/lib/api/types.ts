@@ -314,6 +314,28 @@ export interface ComposeProject {
   ungrouped: number
 }
 
+/** One line of a Compose project log snapshot (docs/api.md 3.48). `text` is raw output: render it as plain text only. */
+export interface ComposeLogLine {
+  /** `""` for a container without a valid service label. */
+  service: string
+  container: string
+  /** Starts with Docker's timestamp. */
+  text: string
+}
+
+/** A container left out of a project log snapshot, with a fixed reason. */
+export interface ComposeLogSkipped {
+  container: string
+  reason: 'logs_unavailable' | 'unavailable'
+}
+
+/** `GET /api/profiles/{name}/compose/{project}/logs` (docs/api.md 3.48). Oldest line first. */
+export interface ComposeLogs {
+  lines: ComposeLogLine[]
+  truncated: boolean
+  skipped: ComposeLogSkipped[]
+}
+
 /**
  * The 202 answer of a Compose project job (docs/api.md 3.43): a task job to
  * follow like an image pull.

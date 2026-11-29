@@ -81,6 +81,9 @@ import type {
   CachePruneAccepted,
   ComposeDependency,
   ComposeJobAccepted,
+  ComposeLogLine,
+  ComposeLogSkipped,
+  ComposeLogs,
   ComposeProject,
   ComposeProjectContainer,
   ComposeProjectService,
@@ -333,6 +336,23 @@ export const composeProjectShape = {
   services: { arrayOf: composeProjectServiceShape },
   ungrouped: 'number',
 } as const satisfies Record<keyof ComposeProject, Kind>
+
+export const composeLogLineShape = {
+  service: 'string',
+  container: 'string',
+  text: 'string',
+} as const satisfies Record<keyof ComposeLogLine, Kind>
+
+export const composeLogSkippedShape = {
+  container: 'string',
+  reason: 'string',
+} as const satisfies Record<keyof ComposeLogSkipped, Kind>
+
+export const composeLogsShape = {
+  lines: { arrayOf: composeLogLineShape },
+  truncated: 'boolean',
+  skipped: { arrayOf: composeLogSkippedShape },
+} as const satisfies Record<keyof ComposeLogs, Kind>
 
 export const containerActionResultShape = {
   changed: 'boolean',
