@@ -103,6 +103,11 @@ type Fake struct {
 	ImageRemoval dockerc.ImageRemoval
 	ImagePrune   dockerc.ImagePruneResult
 
+	// RunResult is the RunImage answer; RunFunc, when set, replaces it and may
+	// return a result together with an error (a start failure). Set before use.
+	RunResult dockerc.RunResult
+	RunFunc   func(ref string, spec dockerc.RunSpec) (dockerc.RunResult, error)
+
 	// ContainerUnchanged makes StartContainer and StopContainer answer
 	// changed=false, as Docker's 304 does for a container that is already in
 	// the asked state. RestartContainer, PauseContainer and UnpauseContainer always report a change.
@@ -335,6 +340,23 @@ func (f *Fake) PullImage(ctx context.Context, ref string, emit func(string)) err
 		emit(l)
 	}
 	return nil
+}
+
+// RunImage validates like the real client (reference and spec, else
+// ErrBadName), records the call with the reference and spec in Args, then
+// answers RunFunc or RunResult.
+func (f *Fake) RunImage(_ context.Context, ref string, spec dockerc.RunSpec) (dockerc.RunResult, error) {
+	err := f.RecordRef("RunImage", ref, spec)
+	if err == nil && spec.Validate() != nil {
+		err = dockerc.ErrBadName
+	}
+	if err != nil {
+		return dockerc.RunResult{}, err
+	}
+	if f.RunFunc != nil {
+		return f.RunFunc(ref, spec)
+	}
+	return f.RunResult, nil
 }
 
 // containerID records a container call with the id first in Args and returns

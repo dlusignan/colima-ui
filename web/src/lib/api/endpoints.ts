@@ -20,6 +20,8 @@ import type {
   ImagePruneResult,
   ImageRemoveResult,
   TagImageRequest,
+  RunImageRequest,
+  RunImageResult,
   DockerVolume,
   ConfigUpdateResult,
   ContainerList,
@@ -211,6 +213,14 @@ export const api = {
       body,
       expectEmpty: true,
     }),
+  /**
+   * Creates a container from a local image and starts it (no pull). 200 with
+   * `started: false` when the container was created but could not start. 404
+   * unknown image, 409 name or host port in use, 422 `details.fields`
+   * (an unknown volume is `volumes`).
+   */
+  runImage: (name: string, image: string, body: RunImageRequest) =>
+    request<RunImageResult>('POST', `/api/profiles/${enc(name)}/images/${enc(image)}/run`, { body }),
   /** A read: ask for it when the user opens an image, do not poll it. */
   getImage: (name: string, image: string, signal?: AbortSignal) =>
     request<ImageDetail>('GET', `/api/profiles/${enc(name)}/images/${enc(image)}`, { signal }),

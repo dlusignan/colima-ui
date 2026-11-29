@@ -13,3 +13,7 @@ func (f *fakeClient) DiskUsageDetail(context.Context) (DiskUsageDetail, error) {
 func (f *fakeClient) PruneBuildCache(context.Context) (BuildCachePruneResult, error) {
 	return BuildCachePruneResult{}, nil
 }
+
+func (f *fakeClient) RunImage(context.Context, string, RunSpec) (RunResult, error) {
+	return RunResult{}, nil
+}

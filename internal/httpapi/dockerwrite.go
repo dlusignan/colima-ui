@@ -149,6 +149,12 @@ type writePlan struct {
 	AuditDetailAfter func(runErr error) string
 	// Run makes the Docker call, normally one typed dockerc.Client method.
 	Run func(ctx context.Context, c dockerc.Client) error
+	// Recover, when set, is asked about a failed Run: when it returns true the
+	// call is answered 200 with the value it returns (the failure is still the
+	// outcome of the action log row). It is for a call whose first step
+	// succeeded and left something behind that the answer must name (run: the
+	// created container of a start that failed).
+	Recover func(runErr error) (any, bool)
 	// Status is the success status (default 200 with Result, 204 without).
 	Status int
 	// Result is encoded as the success body. Nil gives an empty 204.
@@ -248,6 +254,13 @@ func (d *dockerWriter) serve(w http.ResponseWriter, r *http.Request, spec writeS
 			}
 		}
 		d.record(r.Context(), name, spec.Action, detail, err)
+	}
+	if err != nil && plan.Recover != nil {
+		if v, ok := plan.Recover(err); ok {
+			slog.Warn("docker write left partial result", "action", spec.Action)
+			writeJSON(w, http.StatusOK, v)
+			return nil
+		}
 	}
 	if err != nil {
 		out := dockerWriteError(spec.Action, plan.Object, err)
