@@ -298,8 +298,9 @@ func TestInfoDecodesOnlyEngineFields(t *testing.T) {
 		CPUs: 4, MemoryBytes: 8350000000,
 		Containers: ContainerCounts{Total: 5, Running: 3, Paused: 1, Stopped: 1},
 		Images:     12,
+		Daemon:     Daemon{OperatingSystem: "Synthetic Linux", Runtimes: []string{}},
 	}
-	if e != want {
+	if !reflect.DeepEqual(e, want) {
 		t.Fatalf("got %+v", e)
 	}
 	if strings.Contains(fmt.Sprintf("%+v", e), "synthetic") {

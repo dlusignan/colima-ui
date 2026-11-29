@@ -111,6 +111,7 @@ type Engine struct {
 	MemoryBytes int64
 	Containers  ContainerCounts
 	Images      int
+	Daemon      Daemon
 }
 
 // Client reads from the Docker engine of one profile.

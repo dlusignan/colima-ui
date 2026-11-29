@@ -28,13 +28,22 @@ func TestEngineShape(t *testing.T) {
 			CPUs: 4, MemoryBytes: 8350000000,
 			Containers: dockerc.ContainerCounts{Total: 5, Running: 3, Paused: 0, Stopped: 2},
 			Images:     12,
+			Daemon: dockerc.Daemon{
+				StorageDriver: "overlay2", LoggingDriver: "json-file", CgroupDriver: "systemd", CgroupVersion: "2",
+				KernelVersion: "6.8.0-synthetic", OperatingSystem: "Synthetic Linux", Runtimes: []string{"runc"},
+				DefaultRuntime: "runc", MinAPIVersion: "1.24",
+			},
 		},
 		disk: dockerc.DiskUsage{ImagesBytes: 1, ContainersBytes: 2, VolumesBytes: 3, BuildCacheBytes: 4, LayersBytes: 5},
 	}
 	rec := call(t, engineServer(&fakeGate{status: "Running"}, &fakeProvider{client: fc}), "GET", engineURL, "")
 	want := `{"version":"27.3.1","apiVersion":"1.47","os":"linux","arch":"aarch64","cpus":4,"memoryBytes":8350000000,` +
 		`"containers":{"total":5,"running":3,"paused":0,"stopped":2},"images":12,` +
-		`"diskUsage":{"imagesBytes":1,"containersBytes":2,"volumesBytes":3,"buildCacheBytes":4,"layersBytes":5}}` + "\n"
+		`"diskUsage":{"imagesBytes":1,"containersBytes":2,"volumesBytes":3,"buildCacheBytes":4,"layersBytes":5},` +
+		`"daemon":{"storageDriver":"overlay2","loggingDriver":"json-file","cgroupDriver":"systemd","cgroupVersion":"2",` +
+		`"kernelVersion":"6.8.0-synthetic","operatingSystem":"Synthetic Linux","runtimes":["runc"],"defaultRuntime":"runc",` +
+		`"rootless":false,"liveRestore":false,"minApiVersion":"1.24"},` +
+		`"compatibility":{"status":"ok","clientApiVersion":"1.41"}}` + "\n"
 	if rec.Code != 200 || rec.Body.String() != want {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
@@ -69,7 +78,10 @@ func TestEngineDoesNotLeakHostNameOrDataRoot(t *testing.T) {
 			 "Architecture":"aarch64","NCPU":2,"MemTotal":4000000000,"Containers":1,"ContainersRunning":1,
 			 "ContainersPaused":0,"ContainersStopped":0,"Images":3,
 			 "Name":"synthetic-host-name","DockerRootDir":"/synthetic/data-root",
-			 "RegistryConfig":{"IndexConfigs":{"synthetic.example":{}}}}`))
+			 "RegistryConfig":{"IndexConfigs":{"synthetic.example":{}},"Mirrors":["https://user:pw-secret@mirror.synthetic.example/"],
+			 "InsecureRegistryCIDRs":["10.9.8.0/24"]},"HttpProxy":"http://proxy-synthetic:3128","NoProxy":"no-proxy-synthetic",
+			 "Labels":["label-synthetic=1"],"Swarm":{"NodeID":"node-synthetic"},"Plugins":{"Volume":["plugin-synthetic"]},
+			 "InitBinary":"init-synthetic","Runtimes":{"runc":{"path":"/synthetic/runc-path"}},"Driver":"overlay2"}`))
 		case "/v1.41/version":
 			w.Write([]byte(`{"ApiVersion":"1.47"}`))
 		case "/v1.41/system/df":
@@ -83,12 +95,12 @@ func TestEngineDoesNotLeakHostNameOrDataRoot(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, bad := range []string{"synthetic-host-name", "synthetic/data-root", "DockerRootDir", "synthetic.example", "Synthetic Linux"} {
+	for _, bad := range []string{"synthetic-host-name", "synthetic/data-root", "DockerRootDir", "synthetic.example", "pw-secret", "mirror.", "10.9.8.0", "proxy-synthetic", "no-proxy-synthetic", "label-synthetic", "node-synthetic", "plugin-synthetic", "init-synthetic", "runc-path"} {
 		if strings.Contains(body, bad) {
 			t.Fatalf("%q leaked: %s", bad, body)
 		}
 	}
-	if !strings.Contains(body, `"apiVersion":"1.47"`) || !strings.Contains(body, `"os":"linux"`) || !strings.Contains(body, `"layersBytes":10`) {
+	if !strings.Contains(body, `"apiVersion":"1.47"`) || !strings.Contains(body, `"os":"linux"`) || !strings.Contains(body, `"layersBytes":10`) || !strings.Contains(body, `"storageDriver":"overlay2"`) || !strings.Contains(body, `"runtimes":["runc"]`) {
 		t.Fatalf("body: %s", body)
 	}
 }

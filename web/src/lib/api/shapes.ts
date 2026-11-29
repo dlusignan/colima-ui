@@ -45,7 +45,9 @@ import type {
   ImagePruneResult,
   DockerNetwork,
   DockerVolume,
+  EngineCompatibility,
   EngineContainers,
+  EngineDaemon,
   EngineDiskUsage,
   EngineInfo,
   KubernetesConfirmRequest,
@@ -601,6 +603,25 @@ export const engineDiskUsageShape = {
   layersBytes: 'number',
 } as const satisfies Record<keyof EngineDiskUsage, Kind>
 
+export const engineDaemonShape = {
+  storageDriver: 'string',
+  loggingDriver: 'string',
+  cgroupDriver: 'string',
+  cgroupVersion: 'string',
+  kernelVersion: 'string',
+  operatingSystem: 'string',
+  runtimes: 'string[]',
+  defaultRuntime: 'string',
+  rootless: 'boolean',
+  liveRestore: 'boolean',
+  minApiVersion: 'string',
+} as const satisfies Record<keyof EngineDaemon, Kind>
+
+export const engineCompatibilityShape = {
+  status: 'string',
+  clientApiVersion: 'string',
+} as const satisfies Record<keyof EngineCompatibility, Kind>
+
 export const engineInfoShape = {
   version: 'string',
   apiVersion: 'string',
@@ -611,6 +632,8 @@ export const engineInfoShape = {
   containers: { shape: engineContainersShape },
   images: 'number',
   diskUsage: { shape: engineDiskUsageShape },
+  daemon: { shape: engineDaemonShape },
+  compatibility: { shape: engineCompatibilityShape },
 } as const satisfies Record<keyof EngineInfo, Kind>
 
 export const sshConfigEntryShape = {

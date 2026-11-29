@@ -661,7 +661,21 @@ Response `200`:
     "volumesBytes": 73400320,
     "buildCacheBytes": 0,
     "layersBytes": 900000000
-  }
+  },
+  "daemon": {
+    "storageDriver": "overlay2",
+    "loggingDriver": "json-file",
+    "cgroupDriver": "systemd",
+    "cgroupVersion": "2",
+    "kernelVersion": "6.8.0-colima",
+    "operatingSystem": "Ubuntu 24.04 LTS",
+    "runtimes": ["runc"],
+    "defaultRuntime": "runc",
+    "rootless": false,
+    "liveRestore": false,
+    "minApiVersion": "1.24"
+  },
+  "compatibility": { "status": "ok", "clientApiVersion": "1.41" }
 }
 ```
 
@@ -669,7 +683,9 @@ Response `200`:
 - `apiVersion` is the highest API version the engine supports, read from the engine's version call. It is not the API version this backend speaks to the engine, which is older and fixed.
 - `containers` and `images` are the engine's own counts. They are a snapshot taken when the engine answers, so they can differ slightly from the list routes, which are separate calls.
 - `diskUsage` is the engine's disk accounting in bytes, the same figures the sampler records for the capacity charts. `layersBytes` counts shared layers once, so it is not the sum of the image sizes.
-- The response is a fixed subset. It never contains the engine's host name, its data directory, registry settings or any other host path.
+- `daemon` summarises the engine's configuration, read from the same `/info` and `/version` answers (no extra request). Every string is plain text: a value with control or format characters, invalid UTF-8, or more than 128 bytes is returned as `""`. A field the engine does not report is `""` or `false`, never guessed. `runtimes` is the sorted, deduplicated list of the engine's runtime names (plain tokens of at most 32 characters, at most 20 entries, `[]` when none). `rootless` is `true` when the engine's security options list `name=rootless`. `minApiVersion` is the lowest API version the engine still accepts.
+- `compatibility.status` compares the engine's `apiVersion` and `daemon.minApiVersion` with `clientApiVersion`, the API version this backend speaks (a constant, `1.41`), numerically on `major.minor` (so `1.9` is lower than `1.41`). `ok`: compatible. `engine_old`: the engine's highest API version is lower than the client's. `client_old`: the engine's `minApiVersion` is higher than the client's. `unknown`: a reported version cannot be parsed. An engine that reports no `minApiVersion` is judged on `apiVersion` alone. The status is one of these four fixed words, never free text.
+- The response is a fixed subset. It never contains the engine's host name or name, its data directory, registry mirrors or insecure registries, proxy settings, labels, node or swarm details, plugins, init binary or any other host path. `daemon` does not change that: it is a fixed list of the fields above.
 - The engine facts and the disk usage are read in parallel under one 15 second budget. If either read fails, the route answers `502`.
 
 This route only reads. There is no prune or cleanup.
