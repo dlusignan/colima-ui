@@ -55,6 +55,13 @@ type Fake struct {
 	EngineInfo    dockerc.Engine
 	Disk          dockerc.DiskUsage
 	LogResult     dockerc.LogResult
+	// LogResults answers Logs by id before LogResult, LogErrs fails it by id,
+	// and LogHook runs first on every recorded Logs call (it may block until
+	// ctx ends; a non-nil error it returns is the call's error). Set before
+	// use; read as is, not guarded.
+	LogResults map[string]dockerc.LogResult
+	LogErrs    map[string]error
+	LogHook    func(ctx context.Context, id string) error
 
 	// Results of the volume write methods.
 	CreatedVolume dockerc.Volume
@@ -247,8 +254,22 @@ func (f *Fake) Networks(context.Context) ([]dockerc.Network, error) {
 	return nilOnErr(f.NetworkList, f.record("Networks"))
 }
 
-func (f *Fake) Logs(_ context.Context, id string, tail int) (dockerc.LogResult, error) {
-	return zeroOnErr(f.LogResult, f.record("Logs", id, tail))
+func (f *Fake) Logs(ctx context.Context, id string, tail int) (dockerc.LogResult, error) {
+	if err := f.record("Logs", id, tail); err != nil {
+		return dockerc.LogResult{}, err
+	}
+	if f.LogHook != nil {
+		if err := f.LogHook(ctx, id); err != nil {
+			return dockerc.LogResult{}, err
+		}
+	}
+	if err := f.LogErrs[id]; err != nil {
+		return dockerc.LogResult{}, err
+	}
+	if r, ok := f.LogResults[id]; ok {
+		return r, nil
+	}
+	return f.LogResult, nil
 }
 
 // CreateVolume validates like the real client: the name and the labels, else
