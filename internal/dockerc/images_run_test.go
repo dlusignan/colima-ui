@@ -25,6 +25,8 @@ type runDocker struct {
 	volumes    map[string]bool
 	list       string
 	badID      bool
+	volBody    string // answer for an existing volume; default is a plain local one
+	noName     bool   // the container list never shows the created container
 }
 
 func (d *runDocker) handler() http.Handler {
@@ -44,8 +46,16 @@ func (d *runDocker) handler() http.Handler {
 				w.WriteHeader(404)
 				return
 			}
-			io.WriteString(w, `{"Name":"x","Driver":"local","CreatedAt":"2026-04-11T18:02:55Z"}`)
+			if d.volBody != "" {
+				io.WriteString(w, d.volBody)
+				return
+			}
+			io.WriteString(w, `{"Name":"x","Driver":"local","Options":null,"CreatedAt":"2026-04-11T18:02:55Z"}`)
 		case r.Method == "GET" && p == "/v1.41/containers/json":
+			if d.badID && !d.noName {
+				io.WriteString(w, `[{"Id":"`+runCID+`","Names":["/web"],"State":"created"}]`)
+				return
+			}
 			if d.list == "" {
 				io.WriteString(w, `[]`)
 				return
@@ -240,11 +250,45 @@ func TestRunImageFailures(t *testing.T) {
 			t.Fatalf("%v", err)
 		}
 	})
-	t.Run("malformed create answer", func(t *testing.T) {
+	t.Run("malformed create answer without a name", func(t *testing.T) {
 		d := &runDocker{badID: true}
 		_, err := newRunClient(t, d).RunImage(context.Background(), "app:v1", RunSpec{})
-		if !errors.Is(err, ErrDockerUnavailable) || d.count("POST /v1.41/containers/nothex") != 0 {
+		if !errors.Is(err, ErrCreateUnknown) || !errors.Is(err, ErrDockerUnavailable) || d.count("POST /v1.41/containers/nothex") != 0 {
 			t.Fatalf("%v", err)
+		}
+	})
+	t.Run("malformed create answer with a name finds the container", func(t *testing.T) {
+		d := &runDocker{badID: true}
+		res, err := newRunClient(t, d).RunImage(context.Background(), "app:v1", RunSpec{Name: "web"})
+		if err != nil || !res.Started || res.FullID != runCID {
+			t.Fatalf("%v %+v", err, res)
+		}
+	})
+	t.Run("malformed create answer with a name nobody has", func(t *testing.T) {
+		d := &runDocker{badID: true, noName: true}
+		_, err := newRunClient(t, d).RunImage(context.Background(), "app:v1", RunSpec{Name: "web"})
+		if !errors.Is(err, ErrCreateUnknown) {
+			t.Fatalf("%v", err)
+		}
+	})
+	for name, body := range map[string]string{
+		"other driver": `{"Name":"x","Driver":"nfs"}`,
+		"bind options": `{"Name":"x","Driver":"local","Options":{"type":"none","o":"bind","device":"/synthetic/path"}}`,
+		"any option":   `{"Name":"x","Driver":"local","Options":{"size":"1g"}}`,
+		"empty driver": `{"Name":"x","Driver":""}`,
+	} {
+		t.Run("unsafe volume "+name, func(t *testing.T) {
+			d := &runDocker{volumes: map[string]bool{"data": true}, volBody: body}
+			_, err := newRunClient(t, d).RunImage(context.Background(), "app:v1", RunSpec{Volumes: []RunVolume{{"data", "/x", false}}})
+			if !errors.Is(err, ErrUnsafeVolume) || d.count("POST") != 0 {
+				t.Fatalf("%v %v", err, d.reqs)
+			}
+		})
+	}
+	t.Run("plain volume with empty options", func(t *testing.T) {
+		d := &runDocker{volumes: map[string]bool{"data": true}, volBody: `{"Name":"x","Driver":"local","Options":{}}`}
+		if _, err := newRunClient(t, d).RunImage(context.Background(), "app:v1", RunSpec{Volumes: []RunVolume{{"data", "/x", false}}}); err != nil {
+			t.Fatal(err)
 		}
 	})
 	t.Run("start failure keeps the container", func(t *testing.T) {
@@ -312,6 +356,8 @@ func TestRunSpecValidateBoundaries(t *testing.T) {
 	}{
 		{"empty", RunSpec{}, true},
 		{"name ok", RunSpec{Name: strings.Repeat("a", 128)}, true},
+		{"name one char", RunSpec{Name: "a"}, false},
+		{"name two chars", RunSpec{Name: "ab"}, true},
 		{"name long", RunSpec{Name: strings.Repeat("a", 129)}, false},
 		{"name slash", RunSpec{Name: "a/b"}, false},
 		{"ports 20", RunSpec{Ports: ports(20)}, true},

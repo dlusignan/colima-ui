@@ -51,7 +51,7 @@ func decodeStrictBytes(raw []byte, targets map[string]any) error {
 		}
 		seen[key] = true
 		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
+		if err := dec.Decode(&v); err != nil || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
 			return bad
 		}
 		sub := json.NewDecoder(bytes.NewReader(v))
@@ -123,7 +123,7 @@ func (i *imageRoutes) run(w http.ResponseWriter, r *http.Request) error {
 	}
 	var out runResultJSON
 	return i.w.serve(w, r, writeSpec{
-		Action: "docker.image.run", Timeout: runRouteTimeout, BodyLimit: runBodyLimit, EmptyBodyIsObject: true,
+		Action: "docker.image.run", Timeout: runRouteTimeout, ConflictMessage: "The container name or a host port is already in use.", BodyLimit: runBodyLimit, EmptyBodyIsObject: true,
 		Body: map[string]any{
 			"name": &in.Name, "ports": &in.Ports, "restartPolicy": &in.Restart, "env": &in.Env,
 			"volumes": &in.Volumes, "memoryMiB": &in.MemoryMiB, "cpus": &in.CPUs,
@@ -181,6 +181,9 @@ func (i *imageRoutes) run(w http.ResponseWriter, r *http.Request) error {
 					if errors.Is(err, dockerc.ErrUnknownVolume) {
 						return errInvalidRequest(map[string]string{"volumes": "A volume does not exist."})
 					}
+					if errors.Is(err, dockerc.ErrUnsafeVolume) {
+						return errInvalidRequest(map[string]string{"volumes": "A volume is not a plain local volume."})
+					}
 					out = runResultJSON{ID: res.ID, FullID: res.FullID, Name: res.Name, Started: res.Started}
 					return err
 				},
@@ -194,6 +197,8 @@ func (i *imageRoutes) run(w http.ResponseWriter, r *http.Request) error {
 					id := "none"
 					if res.ID != "" {
 						id = res.ID
+					} else if errors.Is(runErr, dockerc.ErrCreateUnknown) {
+						id = "unknown"
 					}
 					return prefix + id + " started=" + strconv.FormatBool(res.Started && runErr == nil)
 				},

@@ -94,6 +94,10 @@ func TestImageRunBadBodyIs400(t *testing.T) {
 		"port string":            `{"ports":[{"containerPort":"80","hostPort":1}]}`,
 		"port float":             `{"ports":[{"containerPort":80.5,"hostPort":1}]}`,
 		"port element string":    `{"ports":["80"]}`,
+		"port null field":        `{"ports":[{"containerPort":null,"hostPort":1}]}`,
+		"env null value":         `{"env":[{"name":"A","value":null}]}`,
+		"volume null readOnly":   `{"volumes":[{"volume":"a","destination":"/a","readOnly":null}]}`,
+		"restart null name":      `{"restartPolicy":{"name":null}}`,
 		"restart unknown key":    `{"restartPolicy":{"name":"no","x":1}}`,
 		"restart string":         `{"restartPolicy":"no"}`,
 		"restart retries string": `{"restartPolicy":{"name":"on-failure","maxRetries":"1"}}`,
@@ -143,6 +147,7 @@ func TestImageRunValidation(t *testing.T) {
 	}{
 		{"empty name", `{"name":""}`, "name"},
 		{"bad name", `{"name":"../x"}`, "name"},
+		{"one char name", `{"name":"a"}`, "name"},
 		{"long name", `{"name":"` + strings.Repeat("a", 129) + `"}`, "name"},
 		{"21 ports", `{"ports":[` + func() string {
 			var l []string
@@ -277,6 +282,33 @@ func TestImageRunDockerFailures(t *testing.T) {
 				t.Fatalf("rows = %+v", rows)
 			}
 		})
+	}
+}
+
+func TestImageRunUnsafeVolumeIs422(t *testing.T) {
+	e := newImgEnv()
+	e.fake.FailWith("RunImage", dockerc.ErrUnsafeVolume)
+	rec := e.do(t, "POST", runPath, maximalRun)
+	wantErr(t, rec, 422, "invalid_request")
+	if fieldsOf(t, rec)["volumes"] == nil {
+		t.Fatalf("fields = %v", fieldsOf(t, rec))
+	}
+}
+
+func TestImageRunConflictMessageAndUnknownOutcome(t *testing.T) {
+	e := newImgEnv()
+	e.fake.FailWith("RunImage", dockerc.ErrConflict)
+	rec := e.do(t, "POST", runPath, `{}`)
+	w := wantErr(t, rec, 409, "conflict")
+	if w.Error.Message != "The container name or a host port is already in use." {
+		t.Fatalf("message = %q", w.Error.Message)
+	}
+	e = newImgEnv()
+	e.fake.FailWith("RunImage", dockerc.ErrCreateUnknown)
+	wantErr(t, e.do(t, "POST", runPath, `{}`), 502, "docker_unavailable")
+	rows := e.audit.Rows()
+	if len(rows) != 1 || *rows[0].Detail != "image=app:v1 ports=0 env=0 volumes=0 container=unknown started=false" {
+		t.Fatalf("rows = %+v", rows)
 	}
 }
 

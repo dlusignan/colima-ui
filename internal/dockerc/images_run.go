@@ -2,6 +2,7 @@ package dockerc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -80,6 +81,16 @@ type RunResult struct {
 // cause, which can be matched with errors.Is but is never shown.
 var ErrStartFailed = errors.New("dockerc: container created but not started")
 
+// ErrUnsafeVolume means a requested volume exists but is not a plain local
+// volume: it has another driver or any driver option (a bind-style volume with
+// o=bind and device=... mounts a host or VM path). Nothing was created.
+var ErrUnsafeVolume = errors.New("dockerc: volume is not a plain local volume")
+
+// ErrCreateUnknown means Docker answered the create with a success status but
+// the answer was unreadable, and no container with the requested name could be
+// found. A container may exist that this backend cannot name.
+var ErrCreateUnknown = fmt.Errorf("%w: create outcome unknown", ErrDockerUnavailable)
+
 // ErrUnknownVolume means a requested volume does not exist. Nothing was created.
 var ErrUnknownVolume = errors.New("dockerc: unknown volume")
 
@@ -87,7 +98,8 @@ var ErrUnknownVolume = errors.New("dockerc: unknown volume")
 // (nil when valid). The messages never contain request text.
 func (s RunSpec) Validate() map[string]string {
 	f := map[string]string{}
-	if s.Name != "" && !ValidObjectName(s.Name) {
+	// Docker needs at least 2 characters for a container name.
+	if s.Name != "" && (len(s.Name) < 2 || !ValidObjectName(s.Name)) {
 		f["name"] = "Not a valid container name."
 	}
 	if len(s.Ports) > MaxRunPorts {
@@ -284,10 +296,7 @@ func (c *httpClient) RunImage(ctx context.Context, ref string, spec RunSpec) (Ru
 			continue
 		}
 		checked[v.Volume] = true
-		if _, err := c.volumeInspect(ctx, v.Volume); err != nil {
-			if errors.Is(err, ErrObjectNotFound) {
-				return RunResult{}, ErrUnknownVolume
-			}
+		if err := c.plainVolume(ctx, v.Volume); err != nil {
 			return RunResult{}, err
 		}
 	}
@@ -316,12 +325,23 @@ func (c *httpClient) RunImage(ctx context.Context, ref string, spec RunSpec) (Ru
 	var created struct {
 		ID string `json:"Id"`
 	}
-	if err := c.post(ctx, writeTimeout, fixedTarget("/containers/create"), q, buildRunBody(raw.ID, spec), &created, 201); err != nil {
+	fullID := ""
+	err = c.post(ctx, writeTimeout, fixedTarget("/containers/create"), q, buildRunBody(raw.ID, spec), &created, 201)
+	switch {
+	case err == nil && ValidContainerID(created.ID):
+		fullID = created.ID
+	case err == nil || errors.Is(err, errUnusableAnswer):
+		// Docker said 201 (or the answer was lost after it acted) but the id is
+		// unusable: the container may exist. With a requested name it can be
+		// found by that name; without one it cannot be named.
+		fullID = c.findByName(ctx, spec.Name)
+		if fullID == "" {
+			return RunResult{}, ErrCreateUnknown
+		}
+	default:
 		return RunResult{}, err
 	}
-	if !ValidContainerID(created.ID) {
-		return RunResult{}, fmt.Errorf("%w: malformed response", ErrDockerUnavailable)
-	}
+	created.ID = fullID
 	res := RunResult{ID: created.ID[:12], FullID: created.ID, Name: spec.Name}
 	if res.Name == "" {
 		res.Name = res.ID
@@ -344,4 +364,47 @@ func publishesOnLoopback(ip string) bool {
 		return true
 	}
 	return false
+}
+
+// plainVolume checks that a volume exists and is a plain local volume: driver
+// local and no driver options at all. Options such as type, device and o can
+// make a local volume mount an arbitrary host or VM path.
+func (c *httpClient) plainVolume(ctx context.Context, name string) error {
+	p, err := ObjectPath("/volumes", name)
+	if err != nil {
+		return err
+	}
+	var raw struct {
+		Driver  string          `json:"Driver"`
+		Options json.RawMessage `json:"Options"`
+	}
+	if err := c.get(ctx, c.listTimeout, p, nil, &raw); err != nil {
+		if errors.Is(err, ErrContainerNotFound) {
+			return ErrUnknownVolume
+		}
+		return err
+	}
+	opts := strings.TrimSpace(string(raw.Options))
+	if raw.Driver != "local" || (opts != "" && opts != "null" && opts != "{}") {
+		return ErrUnsafeVolume
+	}
+	return nil
+}
+
+// findByName returns the full id of the container with exactly this name, or
+// "" when name is empty, none matches or the list cannot be read.
+func (c *httpClient) findByName(ctx context.Context, name string) string {
+	if name == "" {
+		return ""
+	}
+	list, err := c.Containers(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, ct := range list {
+		if ct.Name == name && ValidContainerID(ct.FullID) {
+			return ct.FullID
+		}
+	}
+	return ""
 }
