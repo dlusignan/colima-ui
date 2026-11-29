@@ -12,6 +12,10 @@ export const queryKeys = {
   metricsRange: (name: string, scope: string, rangeId: string) =>
     ['profiles', name, 'metrics', scope, rangeId] as const,
   containers: (name: string) => ['profiles', name, 'containers'] as const,
+  /** Shares the containers prefix, so Docker events and job progress refresh it with the list. */
+  composeProject: (name: string, project: string) => ['profiles', name, 'containers', 'compose', project] as const,
+  composeLogs: (name: string, project: string, service: string, tail: number) =>
+    ['profiles', name, 'compose-logs', project, service, tail] as const,
   container: (name: string, id: string) => ['profiles', name, 'container', id] as const,
   containerLogs: (name: string, id: string, tail: number) =>
     ['profiles', name, 'container-logs', id, tail] as const,
