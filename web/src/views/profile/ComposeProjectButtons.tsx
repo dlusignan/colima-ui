@@ -1,7 +1,10 @@
 import type { Container, ComposeVerb } from '@/lib/api/types'
 import { ActionButton, type DockerAction } from '@/views/docker/ActionButton'
 
-const names = (list: Container[]) => list.map((c) => c.name)
+/** Only the name is read, so the project page can pass its own container rows. */
+type Named = Pick<Container, 'name'>
+
+const names = (list: Named[]) => list.map((c) => c.name)
 
 /**
  * The project buttons of a sub-header. They act on the WHOLE project, which the
@@ -19,9 +22,9 @@ export function ComposeProjectButtons({
   project: string
   mode: 'running' | 'stopped'
   /** The project's containers in this table. */
-  here: Container[]
+  here: Named[]
   /** The project's containers in both tables. */
-  all: Container[]
+  all: Named[]
   run: (project: string, verb: ComposeVerb) => void
   disabledReason?: string
 }) {
@@ -30,7 +33,7 @@ export function ComposeProjectButtons({
     verb: ComposeVerb,
     label: string,
     description: string,
-    items: Container[],
+    items: Named[],
     destructive = false,
   ): DockerAction => ({
     id: `${verb}-project`,

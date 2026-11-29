@@ -73,6 +73,15 @@ const mixed = () => [
   up('plain-1', '', ''),
 ]
 
+describe('project link', () => {
+  it('the project name in each sub-header links to the project page', async () => {
+    setup(mixed())
+    const running = await screen.findByRole('table', { name: 'Running containers in dev' })
+    expect(within(running).getByRole('link', { name: 'zeta' })).toHaveAttribute('href', '/profiles/dev/compose/zeta')
+    expect(within(running).getByRole('link', { name: 'alpha' })).toHaveAttribute('href', '/profiles/dev/compose/alpha')
+  })
+})
+
 describe('grouping', () => {
   it('groups by project alphabetically with counts per table, ungrouped rows last', async () => {
     setup(mixed())

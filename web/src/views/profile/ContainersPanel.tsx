@@ -162,7 +162,13 @@ function ContainerGroup({
                       <td colSpan={COLUMNS.length} className="px-3 py-2">
                         <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                           <span className="font-medium">
-                            Project <span className="font-mono">{g.project}</span>{' '}
+                            Project{' '}
+                            <Link
+                              className="font-mono underline underline-offset-4"
+                              to={`/profiles/${encodeURIComponent(profileName)}/compose/${encodeURIComponent(g.project)}`}
+                            >
+                              {g.project}
+                            </Link>{' '}
                             <span className="text-muted-foreground">
                               ({g.items.length} {g.items.length === 1 ? 'container' : 'containers'})
                             </span>
