@@ -11,11 +11,12 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
+import { ItemList } from '@/components/ItemList'
 
 /** The wording and options of a confirm dialog, without the wiring. */
 export type ConfirmDialogCopy = Pick<
   ConfirmDialogProps,
-  'title' | 'description' | 'confirmLabel' | 'cancelLabel' | 'destructive' | 'items' | 'requireText'
+  'title' | 'description' | 'confirmLabel' | 'cancelLabel' | 'destructive' | 'items' | 'emptyMessage' | 'note' | 'requireText'
 >
 
 interface ConfirmDialogProps {
@@ -31,6 +32,10 @@ interface ConfirmDialogProps {
   destructive?: boolean
   /** What the action touches, listed under the description (names, not counts). */
   items?: string[]
+  /** Shown instead of the list when `items` is empty; the confirm button is then disabled. */
+  emptyMessage?: string
+  /** Small print under the list (a snapshot notice). */
+  note?: string
   /**
    * Type-to-confirm: the confirm button stays disabled until the input holds
    * exactly this text (case and spacing count). The input clears on close.
@@ -56,6 +61,8 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   items,
+  emptyMessage,
+  note,
   requireText,
   children,
   onConfirm,
@@ -78,15 +85,9 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        {items && items.length > 0 && (
-          <ul aria-label="Affected items" className="max-h-40 list-inside list-disc overflow-y-auto text-sm">
-            {items.map((item) => (
-              <li key={item} className="break-all font-mono">
-                {item}
-              </li>
-            ))}
-          </ul>
-        )}
+        {items && items.length > 0 && <ItemList items={items} label="Affected items" />}
+        {items && items.length === 0 && emptyMessage && <p className="text-sm text-muted-foreground">{emptyMessage}</p>}
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
         {children}
         {requireText !== undefined && (
           <div className="flex flex-col gap-1.5 text-sm">
@@ -106,7 +107,7 @@ export function ConfirmDialog({
           <AlertDialogCancel ref={cancelRef}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? 'destructive' : 'default'}
-            disabled={requireText !== undefined && typed !== requireText}
+            disabled={(requireText !== undefined && typed !== requireText) || (items?.length === 0 && Boolean(emptyMessage))}
             onClick={() => {
               setOpen(false)
               onConfirm()

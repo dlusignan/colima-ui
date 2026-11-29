@@ -515,6 +515,7 @@ describe('prune images', () => {
     expect(items(d)).toEqual(['<none> dddddddddddd (1 MiB)'])
     expect(d.getByText(/1 image, 1 MiB in total, would be removed/)).toBeInTheDocument()
     expect(d.getByText(/lower bound/)).toBeInTheDocument()
+    expect(d.getByText(/snapshot of the list on screen when the dialog opened/)).toBeInTheDocument()
     expect(d.getByText(/Docker decides what is unused/)).toBeInTheDocument()
     expect(d.queryByLabelText(/to confirm/)).not.toBeInTheDocument()
     await waitFor(() => expect(d.getByRole('button', { name: 'Cancel' })).toHaveFocus())
@@ -527,6 +528,21 @@ describe('prune images', () => {
     expect(PRUNE_IMAGES_CONFIRMATION).toBe('delete-unused-images')
     expect(await screen.findByText('Removed 1 image, freed 1 MiB')).toBeInTheDocument()
     refreshed(s.invalidate)
+  })
+
+  it('caps the list at 20 names with "and N more", makes no extra request, and shows the id for non-plain tags', async () => {
+    const many = Array.from({ length: 24 }, (_, i) => img('f', [`synthetic/app-${i}:1`], 0, MiB))
+    many.push(img('9', ['<b>bold</b>:1'], 0, MiB))
+    const s = setup(many)
+    await table()
+    const calls = s.getImages.mock.calls.length
+    await s.user.click(screen.getByRole('button', { name: 'Prune images' }))
+    const d = within(await screen.findByRole('alertdialog'))
+    await s.user.click(d.getByRole('radio', { name: /All unused images/ }))
+    expect(d.getAllByRole('listitem')).toHaveLength(20)
+    expect(d.getByText('and 5 more')).toBeInTheDocument()
+    expect(s.getImages.mock.calls.length).toBe(calls)
+    expect(document.querySelector('b')).toBeNull()
   })
 
   it('lists every unused image for "All unused images" and requires typing prune', async () => {

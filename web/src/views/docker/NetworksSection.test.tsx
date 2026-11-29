@@ -363,6 +363,7 @@ describe('prune networks', () => {
     expect(items.map((i) => i.textContent)).toEqual(['synthetic-old', 'synthetic-scratch'])
     expect(d.getByText(/can also remove networks that only stopped containers use/)).toBeInTheDocument()
     expect(d.getByText(/the list is a minimum/)).toBeInTheDocument()
+    expect(d.getByText(/snapshot of the list on screen when the dialog opened/)).toBeInTheDocument()
     expect(d.getByText(/cannot be undone/)).toBeInTheDocument()
     expect(d.queryByRole('textbox')).not.toBeInTheDocument()
     await waitFor(() => expect(d.getByRole('button', { name: 'Cancel' })).toHaveFocus())
@@ -375,6 +376,20 @@ describe('prune networks', () => {
     expect(PRUNE_NETWORKS_CONFIRMATION).toBe('delete-unused-networks')
     expect(await screen.findByText('Removed 2 networks')).toBeInTheDocument()
     refreshed(s.invalidate)
+  })
+
+  it('caps the list at 20 names with "and N more", makes no extra request, and shows the id for non-plain names', async () => {
+    const many: DockerNetwork[] = Array.from({ length: 25 }, (_, i) => net(`${i}`.padStart(12, '0'), `synthetic-net-${i}`, 0))
+    many.push(net('abcdefabcdef', '<b>bold</b>', 0))
+    const s = setup(many)
+    await screen.findByRole('table', { name: 'Networks in dev' })
+    const calls = s.getNetworks.mock.calls.length
+    await s.user.click(screen.getByRole('button', { name: 'Prune unused' }))
+    const d = within(await screen.findByRole('alertdialog'))
+    expect(d.getAllByRole('listitem')).toHaveLength(20)
+    expect(d.getByText('and 6 more')).toBeInTheDocument()
+    expect(s.getNetworks.mock.calls.length).toBe(calls)
+    expect(document.querySelector('b')).toBeNull()
   })
 
   it('sends nothing when cancelled', async () => {

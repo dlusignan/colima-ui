@@ -12,6 +12,7 @@ import { SectionError, noteClass } from './SectionState'
 import { SectionToolbar } from './SectionToolbar'
 import { useDockerMutation } from './useDockerMutation'
 import { VolumeInspectDialog } from './VolumeInspectDialog'
+import { previewName, SNAPSHOT_NOTE } from './previewNames'
 import { plural, pruneTitle } from './volumeText'
 
 /** Column label and the classes that hide it on narrow screens. */
@@ -77,10 +78,12 @@ export function VolumesSection({ profile }: { profile: Profile }) {
           `The volumes below are unused in the list on screen, ${someSizeUnknown ? 'at least ' : ''}${formatBytes(unusedKnownBytes)} in total` +
           `${someSizeUnknown ? ' (some sizes are unknown)' : ''}. ` +
           `The server removes every volume that is unused when you confirm, which can include volumes created since this list loaded. ` +
-          `The data is deleted and cannot be recovered.`,
+          `Removing a volume deletes its data, and that cannot be undone.`,
         confirmLabel: 'Prune volumes',
         destructive: true,
-        items: unused.map((v) => `${v.name} (${v.sizeBytes === null ? 'size unknown' : formatBytes(v.sizeBytes)})`),
+        items: unused.map((v) => `${previewName(v.name)} (${v.sizeBytes === null ? 'size unknown' : formatBytes(v.sizeBytes)})`),
+        emptyMessage: 'There are no unused volumes to remove.',
+        note: SNAPSHOT_NOTE,
         requireText: 'prune',
       },
     },
