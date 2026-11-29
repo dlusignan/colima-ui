@@ -32,6 +32,12 @@ import type {
   DockerEventsDropped,
   DockerImage,
   TagImageRequest,
+  RunImageEnv,
+  RunImagePort,
+  RunImageRequest,
+  RunImageResult,
+  RunImageRestartPolicy,
+  RunImageVolume,
   ImageLayer,
   ImageDetail,
   ImageRemoveResult,
@@ -402,6 +408,45 @@ export const tagImageRequestShape = {
   repository: 'string',
   tag: 'string',
 } as const satisfies Record<keyof TagImageRequest, Kind>
+
+export const runImagePortShape = {
+  containerPort: 'number',
+  hostPort: 'number',
+  protocol: 'string',
+} as const satisfies Record<keyof RunImagePort, Kind>
+
+export const runImageRestartPolicyShape = {
+  name: 'string',
+  maxRetries: 'number',
+} as const satisfies Record<keyof RunImageRestartPolicy, Kind>
+
+export const runImageEnvShape = {
+  name: 'string',
+  value: 'string',
+} as const satisfies Record<keyof RunImageEnv, Kind>
+
+export const runImageVolumeShape = {
+  volume: 'string',
+  destination: 'string',
+  readOnly: 'boolean',
+} as const satisfies Record<keyof RunImageVolume, Kind>
+
+export const runImageRequestShape = {
+  name: 'string',
+  ports: { arrayOf: runImagePortShape },
+  restartPolicy: { shape: runImageRestartPolicyShape },
+  env: { arrayOf: runImageEnvShape },
+  volumes: { arrayOf: runImageVolumeShape },
+  memoryMiB: 'number',
+  cpus: 'number',
+} as const satisfies Record<keyof RunImageRequest, Kind>
+
+export const runImageResultShape = {
+  id: 'string',
+  fullId: 'string',
+  name: 'string',
+  started: 'boolean',
+} as const satisfies Record<keyof RunImageResult, Kind>
 
 export const imageLayerShape = {
   createdAt: 'string|null',

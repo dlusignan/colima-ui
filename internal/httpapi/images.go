@@ -84,6 +84,7 @@ const (
 //
 //	GET    /api/profiles/{name}/images
 //	POST   /api/profiles/{name}/images/{image}/tag
+//	POST   /api/profiles/{name}/images/{image}/run
 //	GET    /api/profiles/{name}/images/{image}
 //	DELETE /api/profiles/{name}/images/{image}
 //	POST   /api/profiles/{name}/images/prune
@@ -98,6 +99,7 @@ func WithImages(gate ProfileGate, docker dockerc.Provider, busy ConfigBusy, audi
 	return func(rt *Router) {
 		rt.Handle("GET /api/profiles/{name}/images", r.list)
 		rt.Handle("POST /api/profiles/{name}/images/{image}/tag", r.tag)
+		rt.Handle("POST /api/profiles/{name}/images/{image}/run", r.run)
 		rt.Handle("GET /api/profiles/{name}/images/{image}", r.inspect)
 		rt.Handle("DELETE /api/profiles/{name}/images/{image}", r.remove)
 		rt.Handle("POST /api/profiles/{name}/images/prune", r.prune)

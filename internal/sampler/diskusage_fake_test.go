@@ -15,3 +15,7 @@ func (d *fakeDocker) DiskUsageDetail(context.Context) (dockerc.DiskUsageDetail, 
 func (d *fakeDocker) PruneBuildCache(context.Context) (dockerc.BuildCachePruneResult, error) {
 	return dockerc.BuildCachePruneResult{}, nil
 }
+
+func (d *fakeDocker) RunImage(context.Context, string, dockerc.RunSpec) (dockerc.RunResult, error) {
+	return dockerc.RunResult{}, nil
+}

@@ -177,6 +177,23 @@ describe('request', () => {
     expect(init.body).toBe('{"reference":"ghcr.io/o/app:1.2"}')
   })
 
+  it('builds the run image request', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { id: 'abcdefabcdef', fullId: 'a'.repeat(64), name: 'web', started: true }),
+    )
+    const res = await api.runImage('dev', 'team/app:v1', {
+      name: 'web',
+      ports: [{ containerPort: 80, hostPort: 8080, protocol: 'tcp' }],
+    })
+    expect(res.started).toBe(true)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/profiles/dev/images/team%2Fapp%3Av1/run')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(
+      '{"name":"web","ports":[{"containerPort":80,"hostPort":8080,"protocol":"tcp"}]}',
+    )
+  })
+
   it('builds the image write requests', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
     await expect(

@@ -429,6 +429,55 @@ export interface TagImageRequest {
   tag: string
 }
 
+/** One published port of a run request. The host side is always 127.0.0.1. */
+export interface RunImagePort {
+  containerPort: number
+  /** Required, 1 to 65535: there are no random host ports. */
+  hostPort: number
+  protocol: 'tcp' | 'udp'
+}
+
+export interface RunImageRestartPolicy {
+  name: 'no' | 'unless-stopped' | 'on-failure' | 'always'
+  /** 0 to 10, only for `on-failure`. */
+  maxRetries: number
+}
+
+/** Names and values are sent to Docker and never logged or returned. */
+export interface RunImageEnv {
+  name: string
+  value: string
+}
+
+/** An existing named volume; bind mounts are not accepted. */
+export interface RunImageVolume {
+  volume: string
+  destination: string
+  readOnly: boolean
+}
+
+/**
+ * Body of `POST /api/profiles/{name}/images/{image}/run` (docs/api.md 3.46).
+ * Every key is optional; `{}` is valid. There is no field for anything else.
+ */
+export interface RunImageRequest {
+  name?: string
+  ports?: RunImagePort[]
+  restartPolicy?: RunImageRestartPolicy
+  env?: RunImageEnv[]
+  volumes?: RunImageVolume[]
+  memoryMiB?: number
+  cpus?: number
+}
+
+/** Answer of a run. `started` is false when the container was created but Docker could not start it. */
+export interface RunImageResult {
+  id: string
+  fullId: string
+  name: string
+  started: boolean
+}
+
 /** One layer of an image: time and size only, never the build command. */
 export interface ImageLayer {
   createdAt: string | null

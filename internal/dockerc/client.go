@@ -192,6 +192,15 @@ type Client interface {
 	// stops the HTTP stream and returns an error wrapping ctx.Err().
 	PullImage(ctx context.Context, ref string, emit func(line string)) error
 
+	// RunImage creates a container from a local image (ID or exact tag, never
+	// pulled) and starts it, from typed settings only (RunSpec.Validate; an
+	// invalid ref or spec gives ErrBadName before any request). Published ports
+	// bind to 127.0.0.1. An unknown image gives ErrObjectNotFound, an unknown
+	// volume ErrUnknownVolume, a name or host port in use ErrConflict. When the
+	// container exists but did not start, the result names it and the error
+	// wraps ErrStartFailed.
+	RunImage(ctx context.Context, ref string, spec RunSpec) (RunResult, error)
+
 	// StartContainer, StopContainer and RestartContainer act on one container
 	// by full id (ValidContainerID: exactly 64 lowercase hex characters; a name or
 	// anything else gives ErrBadName before any request). They report whether

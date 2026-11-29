@@ -147,6 +147,8 @@ const mapped: Record<string, Mapping> = {
   '3.42#1': { shape: s.buildCachePruneResultShape },
   '3.42#2': { shape: s.buildCachePruneResultShape },
   '3.44#0': { shape: s.dockerCleanupPreviewShape },
+  '3.46#0': { shape: s.runImageRequestShape, partial: true },
+  '3.46#1': { shape: s.runImageResultShape },
   '3.45#0': { shape: s.dockerCleanupRequestShape },
   '3.45#1': { shape: s.dockerCleanupAcceptedShape },
   '3.35#0': { shape: s.cachePruneRequestShape, partial: true },
