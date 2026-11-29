@@ -26,8 +26,9 @@ func TestEngineShape(t *testing.T) {
 		info: dockerc.Engine{
 			Version: "27.3.1", APIVersion: "1.47", OS: "linux", Arch: "aarch64",
 			CPUs: 4, MemoryBytes: 8350000000,
-			Containers: dockerc.ContainerCounts{Total: 5, Running: 3, Paused: 0, Stopped: 2},
-			Images:     12,
+			Containers:    dockerc.ContainerCounts{Total: 5, Running: 3, Paused: 0, Stopped: 2},
+			Images:        12,
+			Compatibility: dockerc.CompatOK,
 			Daemon: dockerc.Daemon{
 				StorageDriver: "overlay2", LoggingDriver: "json-file", CgroupDriver: "systemd", CgroupVersion: "2",
 				KernelVersion: "6.8.0-synthetic", OperatingSystem: "Synthetic Linux", Runtimes: []string{"runc"},

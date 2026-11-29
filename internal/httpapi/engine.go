@@ -163,6 +163,10 @@ func (e *engineRoutes) get(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	d := info.Daemon
+	compat := info.Compatibility
+	if compat == "" {
+		compat = dockerc.CompatUnknown
+	}
 	runtimes := d.Runtimes
 	if runtimes == nil {
 		runtimes = []string{}
@@ -192,7 +196,7 @@ func (e *engineRoutes) get(w http.ResponseWriter, r *http.Request) error {
 			Rootless: d.Rootless, LiveRestore: d.LiveRestore, MinAPIVersion: d.MinAPIVersion,
 		},
 		Compatibility: engineCompatibilityJSON{
-			Status:           dockerc.CompatibilityStatus(info.APIVersion, d.MinAPIVersion),
+			Status:           compat,
 			ClientAPIVersion: dockerc.ClientAPIVersion,
 		},
 	})

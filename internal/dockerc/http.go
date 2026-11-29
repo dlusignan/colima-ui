@@ -415,10 +415,10 @@ func (c *httpClient) Info(ctx context.Context) (Engine, error) {
 		return Engine{}, remapNotFound(err)
 	}
 	return Engine{
-		Version:     raw.ServerVersion,
-		APIVersion:  ver.APIVersion,
-		OS:          raw.OSType,
-		Arch:        raw.Architecture,
+		Version:     daemonText(raw.ServerVersion, maxDaemonText),
+		APIVersion:  daemonText(ver.APIVersion, maxDaemonText),
+		OS:          daemonText(raw.OSType, maxDaemonText),
+		Arch:        daemonText(raw.Architecture, maxDaemonText),
 		CPUs:        raw.NCPU,
 		MemoryBytes: raw.MemTotal,
 		Containers: ContainerCounts{
@@ -426,6 +426,9 @@ func (c *httpClient) Info(ctx context.Context) (Engine, error) {
 			Paused: raw.ContainersPaused, Stopped: raw.ContainersStopped,
 		},
 		Images: raw.Images,
+		// The verdict uses the raw versions: a hostile minimum must read as
+		// unknown, not as an absent one.
+		Compatibility: CompatibilityStatus(ver.APIVersion, ver.MinAPIVersion),
 		Daemon: daemonFromWire(raw.Driver, raw.LoggingDriver, raw.CgroupDriver, raw.CgroupVersion,
 			raw.KernelVersion, raw.OperatingSystem, raw.Runtimes, raw.DefaultRuntime,
 			raw.SecurityOptions, raw.LiveRestoreEnabled, ver.MinAPIVersion),

@@ -296,9 +296,10 @@ func TestInfoDecodesOnlyEngineFields(t *testing.T) {
 	want := Engine{
 		Version: "27.3.1", APIVersion: "1.47", OS: "linux", Arch: "aarch64",
 		CPUs: 4, MemoryBytes: 8350000000,
-		Containers: ContainerCounts{Total: 5, Running: 3, Paused: 1, Stopped: 1},
-		Images:     12,
-		Daemon:     Daemon{OperatingSystem: "Synthetic Linux", Runtimes: []string{}},
+		Containers:    ContainerCounts{Total: 5, Running: 3, Paused: 1, Stopped: 1},
+		Images:        12,
+		Daemon:        Daemon{OperatingSystem: "Synthetic Linux", Runtimes: []string{}},
+		Compatibility: CompatOK,
 	}
 	if !reflect.DeepEqual(e, want) {
 		t.Fatalf("got %+v", e)

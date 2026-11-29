@@ -111,3 +111,28 @@ func TestCompatibilityStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestInfoVerdictUsesRawMinimum(t *testing.T) {
+	for _, min := range []string{`1.2\u0007`, `\ud8001.24`, `1.24\n`} {
+		e, _ := infoSample(t, `{}`, `{"ApiVersion":"1.47","MinAPIVersion":"`+min+`"}`)
+		if e.Compatibility != CompatUnknown || e.Daemon.MinAPIVersion != "" {
+			t.Errorf("min %q: %q / %q", min, e.Compatibility, e.Daemon.MinAPIVersion)
+		}
+	}
+	e, _ := infoSample(t, `{}`, `{"ApiVersion":"1.47","MinAPIVersion":"1.42"}`)
+	if e.Compatibility != CompatClientOld {
+		t.Errorf("got %q", e.Compatibility)
+	}
+	e, _ = infoSample(t, `{}`, `{"ApiVersion":"1.47"}`)
+	if e.Compatibility != CompatOK {
+		t.Errorf("got %q", e.Compatibility)
+	}
+}
+
+func TestInfoSanitisesEngineFacts(t *testing.T) {
+	e, _ := infoSample(t, `{"ServerVersion":"27\u0000","OSType":"li‮nux","Architecture":"`+strings.Repeat("a", 129)+`"}`,
+		`{"ApiVersion":"1.47\u0007"}`)
+	if e.Version != "" || e.OS != "" || e.Arch != "" || e.APIVersion != "" || e.Compatibility != CompatUnknown {
+		t.Fatalf("got %+v", e)
+	}
+}
