@@ -45,6 +45,7 @@ import type {
   ProfileList,
   NetworkDetail,
   ComposeJobAccepted,
+  ComposeProject,
   ComposeVerb,
   NetworkPruneResult,
   VolumeDetail,
@@ -180,6 +181,9 @@ export const api = {
     request<ComposeJobAccepted>('POST', `/api/profiles/${enc(name)}/compose/${enc(project)}/${verb}`, {
       ...(verb === 'remove' && { body: { confirm: REMOVE_PROJECT_CONFIRMATION } }),
     }),
+  /** Reads one Compose project (docs/api.md 3.47): a read, so fetch it with the container list's cadence. */
+  getComposeProject: (name: string, project: string, signal?: AbortSignal) =>
+    request<ComposeProject>('GET', `/api/profiles/${enc(name)}/compose/${enc(project)}`, { signal }),
   getContainer: (name: string, id: string, signal?: AbortSignal) =>
     request<ContainerDetail>('GET', `/api/profiles/${enc(name)}/containers/${enc(id)}`, { signal }),
   getContainerLogs: (name: string, id: string, tail?: number, signal?: AbortSignal) =>

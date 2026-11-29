@@ -75,6 +75,7 @@ var (
 //	POST /api/profiles/{name}/compose/{project}/stop
 //	POST /api/profiles/{name}/compose/{project}/restart
 //	POST /api/profiles/{name}/compose/{project}/remove   {"confirm":"remove-project"}
+//	GET  /api/profiles/{name}/compose/{project}          (read: services, dependencies, container states)
 //
 // Each answers 202 with a task job (operations.Manager.SubmitTask): it holds no
 // profile slot, streams one progress line per container, can be cancelled and
@@ -107,6 +108,7 @@ func WithComposeProjects(gate ProfileGate, docker dockerc.Provider, busy ConfigB
 		rt.Handle("POST /api/profiles/{name}/compose/{project}/stop", c.handler(composeStop))
 		rt.Handle("POST /api/profiles/{name}/compose/{project}/restart", c.handler(composeRestart))
 		rt.Handle("POST /api/profiles/{name}/compose/{project}/remove", c.handler(composeRemove))
+		rt.Handle("GET /api/profiles/{name}/compose/{project}", c.read)
 	}
 }
 

@@ -77,7 +77,11 @@ import type {
   JobRef,
   DeleteProfileRequest,
   CachePruneAccepted,
+  ComposeDependency,
   ComposeJobAccepted,
+  ComposeProject,
+  ComposeProjectContainer,
+  ComposeProjectService,
   CachePruneRequest,
   PullImageAccepted,
   PullImageRequest,
@@ -299,6 +303,34 @@ export const composeJobAcceptedShape = {
   profile: 'string',
   state: 'string',
 } as const satisfies Record<keyof ComposeJobAccepted, Kind>
+
+export const composeDependencyShape = {
+  service: 'string',
+  condition: 'string',
+} as const satisfies Record<keyof ComposeDependency, Kind>
+
+export const composeProjectContainerShape = {
+  id: 'string',
+  fullId: 'string',
+  name: 'string',
+  state: 'string',
+  health: 'string|null',
+  restartCount: 'number|null',
+} as const satisfies Record<keyof ComposeProjectContainer, Kind>
+
+export const composeProjectServiceShape = {
+  name: 'string',
+  dependsOn: { arrayOf: composeDependencyShape },
+  containers: { arrayOf: composeProjectContainerShape },
+  running: 'number',
+  total: 'number',
+} as const satisfies Record<keyof ComposeProjectService, Kind>
+
+export const composeProjectShape = {
+  project: 'string',
+  services: { arrayOf: composeProjectServiceShape },
+  ungrouped: 'number',
+} as const satisfies Record<keyof ComposeProject, Kind>
 
 export const containerActionResultShape = {
   changed: 'boolean',

@@ -58,6 +58,10 @@ func ValidComposeProject(name string) bool {
 	return len(name) <= maxComposeNameLen && composeProjectPattern.MatchString(name)
 }
 
+// ValidComposeService reports whether name can be a Compose service name:
+// ^[A-Za-z0-9][A-Za-z0-9._-]*$ and at most 64 bytes.
+func ValidComposeService(name string) bool { return validComposeService(name) }
+
 func validComposeService(s string) bool {
 	return len(s) <= maxComposeNameLen && composeServicePattern.MatchString(s)
 }
