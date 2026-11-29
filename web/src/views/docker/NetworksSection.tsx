@@ -8,6 +8,7 @@ import type { DockerAction } from './ActionButton'
 import { CreateNetworkDialog } from './CreateNetworkDialog'
 import { NetworkInspectDialog } from './NetworkInspectDialog'
 import { isBuiltInNetwork } from './networkRules'
+import { previewName, SNAPSHOT_NOTE } from './previewNames'
 import { networkPruneTitle, networkRemoveReason } from './networkText'
 import { RowActions } from './RowActions'
 import { SectionError, noteClass } from './SectionState'
@@ -73,7 +74,9 @@ export function NetworksSection({ profile }: { profile: Profile }) {
           `Containers lose the network they were configured for, and this cannot be undone. Networks built into Docker are never removed.`,
         confirmLabel: 'Prune networks',
         destructive: true,
-        items: unused.map((n) => n.name),
+        items: unused.map((n) => previewName(n.name, n.id)),
+        emptyMessage: 'There are no unused networks to remove.',
+        note: SNAPSHOT_NOTE,
       },
     },
   ]

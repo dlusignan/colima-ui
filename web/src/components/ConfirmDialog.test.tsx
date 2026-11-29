@@ -148,4 +148,28 @@ describe('ConfirmDialog extras', () => {
     expect(screen.getByRole('button', { name: 'Remove synthetic-data', hidden: true })).not.toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Remove synthetic-data' })).not.toBeInTheDocument()
   })
+
+  it('caps long item lists at 20 and renders names as text', async () => {
+    const user = userEvent.setup()
+    const items = Array.from({ length: 23 }, (_, i) => `item-${i}`)
+    items[0] = '<b>bold</b>'
+    render(<ConfirmDialog trigger={<Button>Open</Button>} title="T" description="D" confirmLabel="Go" items={items} onConfirm={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findAllByRole('listitem')).toHaveLength(20)
+    expect(screen.getByText('<b>bold</b>')).toBeInTheDocument()
+    expect(screen.getByText('and 3 more')).toBeInTheDocument()
+  })
+
+  it('shows the empty message and disables confirm when the list is empty', async () => {
+    const user = userEvent.setup()
+    const onConfirm = vi.fn()
+    render(
+      <ConfirmDialog trigger={<Button>Open</Button>} title="T" description="D" confirmLabel="Go" items={[]} emptyMessage="Nothing to remove." note="A snapshot." onConfirm={onConfirm} />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    expect(await screen.findByText('Nothing to remove.')).toBeInTheDocument()
+    expect(screen.getByText('A snapshot.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go' })).toBeDisabled()
+    await expectNoA11yViolations(document.body)
+  })
 })

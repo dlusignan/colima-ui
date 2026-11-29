@@ -324,7 +324,9 @@ describe('prune volumes', () => {
     expect(items.map((i) => i.textContent)).toEqual(['synthetic-old (1 MiB)', 'synthetic-scratch (3 MiB)'])
     expect(d.getByText(/ALL volumes that no container uses, including volumes you created and named yourself/)).toBeInTheDocument()
     expect(d.getByText(/4 MiB in total/)).toBeInTheDocument()
-    expect(d.getByText(/cannot be recovered/)).toBeInTheDocument()
+    expect(d.getByText(/Removing a volume deletes its data, and that cannot be undone/)).toBeInTheDocument()
+    expect(d.getByText(/snapshot of the list on screen when the dialog opened/)).toBeInTheDocument()
+    expect(d.getByText(/the result can differ if things changed/)).toBeInTheDocument()
     await waitFor(() => expect(d.getByRole('button', { name: 'Cancel' })).toHaveFocus())
     await expectNoA11yViolations(document.body)
     const confirm = d.getByRole('button', { name: 'Prune volumes' })
@@ -340,6 +342,26 @@ describe('prune volumes', () => {
     expect(PRUNE_VOLUMES_CONFIRMATION).toBe('delete-unused-volumes')
     expect(await screen.findByText('Removed 2 volumes, freed 4 MiB')).toBeInTheDocument()
     refreshed(s.invalidate)
+  })
+
+  it('caps the list at 20 names with "and N more", makes no extra request, and shows unnamed for non-plain names', async () => {
+    const many: DockerVolume[] = Array.from({ length: 25 }, (_, i) => ({
+      name: `synthetic-vol-${i}`,
+      driver: 'local',
+      createdAt: '2026-01-01T00:00:00Z',
+      sizeBytes: 1024,
+      containers: 0,
+    }))
+    many.push({ name: '<b>bold</b>', driver: 'local', createdAt: '2026-01-01T00:00:00Z', sizeBytes: 1024, containers: 0 })
+    const s = setup(many)
+    await screen.findByRole('table', { name: 'Volumes in dev' })
+    const calls = s.getVolumes.mock.calls.length
+    await s.user.click(screen.getByRole('button', { name: 'Prune unused' }))
+    const d = within(await screen.findByRole('alertdialog'))
+    expect(d.getAllByRole('listitem')).toHaveLength(20)
+    expect(d.getByText('and 6 more')).toBeInTheDocument()
+    expect(s.getVolumes.mock.calls.length).toBe(calls)
+    expect(document.querySelector('b')).toBeNull()
   })
 
   it('sends nothing when cancelled', async () => {

@@ -12,7 +12,9 @@ import {
 import { Input } from '@/components/ui/input'
 import { formatBytes } from '@/lib/format'
 import type { DockerImage } from '@/lib/api/types'
-import { pruneCandidates, shortImageId, type PruneMode } from './imageRules'
+import { pruneCandidates, type PruneMode } from './imageRules'
+import { ItemList } from '@/components/ItemList'
+import { previewImageName, SNAPSHOT_NOTE } from './previewNames'
 import { plural } from './volumeText'
 
 /** The text the user types before every unused image is removed. */
@@ -118,15 +120,13 @@ function PruneBody({
             <p>
               The list on screen says {plural(candidates.length, 'image', 'images')}, {formatBytes(total)} in total, would be removed.
             </p>
-            <ul aria-label="Images that would be removed" className="max-h-40 list-inside list-disc overflow-y-auto">
-              {candidates.map((i) => (
-                <li key={i.id} className="break-all font-mono">
-                  {i.tags.length > 0 ? i.tags.join(', ') : `<none> ${shortImageId(i.id)}`} ({formatBytes(i.sizeBytes)})
-                </li>
-              ))}
-            </ul>
+            <ItemList
+              label="Images that would be removed"
+              items={candidates.map((i) => `${previewImageName(i.tags, i.id)} (${formatBytes(i.sizeBytes)})`)}
+            />
           </>
         )}
+        <p className="text-xs text-muted-foreground">{SNAPSHOT_NOTE}</p>
         <p className="text-xs text-muted-foreground">
           This is a lower bound. Docker decides what is unused when you confirm, so it can remove more, for example
           images this list does not show or created since it loaded. Layers shared with other images are freed only once,
