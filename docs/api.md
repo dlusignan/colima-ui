@@ -1898,7 +1898,7 @@ Token: yes. Request body: none (empty only; anything else, `{}` included, is `40
 Query parameters, both optional:
 
 1. `tail`: lines read per container. The default is 100. It must be a plain base 10 integer from 1 to 500 (leading zeros are allowed; no sign, spaces, hex or decimals). Unlike 3.16, a value above 500 is not clamped: it is refused. A value outside the range, an empty value or a repeated `tail` returns `400 invalid_range` with `details.parameter` `tail`.
-2. `service`: read only the containers of one service. It must match the service name rule of 3.47. A repeated, empty or malformed `service` returns `400 invalid_range` with `details.parameter` `service`. A name that is not a service of the project (no member carries it and no member's `depends_on` names it, the same services 3.47 lists) is `404 not_found`; a service that exists but has no container answers an empty `lines`.
+2. `service`: read only the containers of one service. It must match the service name rule of 3.47. A repeated, empty or malformed `service` returns `400 invalid_range` with `details.parameter` `service`. Both format errors (`400`) are checked after the profile gate (an unknown profile is `404` and a stopped one `409` first) and before any Docker call. A name that is not a service of the project (no member carries it and no member's `depends_on` names it, the same services 3.47 lists) is `404 not_found`; a service that exists but has no container answers an empty `lines`.
 
 Response `200`:
 

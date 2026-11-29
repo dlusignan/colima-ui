@@ -199,7 +199,7 @@ func pickRecent(ctx context.Context, cl dockerc.Client, ms []dockerc.ComposeMemb
 	started := make([]time.Time, len(ms))
 	bctx, cancel := context.WithTimeout(ctx, composeLogsStartBudget)
 	defer cancel()
-	boundedEach(bctx, len(ms), composeLogsMaxInFlight, func(i int) {
+	_, _ = boundedEach(bctx, len(ms), composeLogsMaxInFlight, func(i int) {
 		if d, err := cl.InspectContainer(bctx, ms[i].FullID); err == nil {
 			started[i] = d.StartedAt
 		}
@@ -227,10 +227,12 @@ func pickRecent(ctx context.Context, cl dockerc.Client, ms []dockerc.ComposeMemb
 
 // boundedEach runs fn(i) for 0 <= i < n, at most limit at a time, and returns
 // when every started call has returned. It stops starting calls once ctx is
-// done; the indexes never started are returned as false in the result.
+// done; the indexes never started are false in ran. A call that panics is
+// recovered and true in panicked, so one bad read cannot take the process down.
 // fn must honour ctx, or the caller is held past it.
-func boundedEach(ctx context.Context, n, limit int, fn func(i int)) []bool {
-	ran := make([]bool, n)
+func boundedEach(ctx context.Context, n, limit int, fn func(i int)) (ran, panicked []bool) {
+	ran = make([]bool, n)
+	panicked = make([]bool, n)
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 loop:
@@ -245,11 +247,16 @@ loop:
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer func() {
+				if recover() != nil {
+					panicked[i] = true // no value is logged: it could hold log text
+				}
+			}()
 			fn(i)
 		}()
 	}
 	wg.Wait()
-	return ran
+	return ran, panicked
 }
 
 type stampedLine struct {
@@ -275,45 +282,51 @@ func lineTime(text string) time.Time {
 // with a fixed reason, and no error text or log content goes anywhere else.
 func readComposeLogs(ctx context.Context, cl dockerc.Client, ms []dockerc.ComposeMember, tail int) composeLogsJSON {
 	ms, cut := pickRecent(ctx, cl, ms, composeLogsMaxContainers)
-	type result struct {
-		res dockerc.LogResult
-		err error
-	}
-	results := make([]result, len(ms))
-	ran := boundedEach(ctx, len(ms), composeLogsMaxInFlight, func(i int) {
-		results[i].res, results[i].err = cl.Logs(ctx, ms[i].FullID, tail)
+	errs := make([]error, len(ms))
+	// Lines are merged while they arrive and only the newest composeLogsMaxLines
+	// are kept, so memory stays bounded however many containers are read.
+	var mu sync.Mutex
+	dropped := false
+	var all []stampedLine
+	ran, panicked := boundedEach(ctx, len(ms), composeLogsMaxInFlight, func(i int) {
+		res, err := cl.Logs(ctx, ms[i].FullID, tail)
+		if err != nil {
+			errs[i] = err
+			return
+		}
+		lines := res.Lines
+		if len(lines) > tail {
+			lines = lines[len(lines)-tail:]
+		}
+		mine := make([]stampedLine, len(lines))
+		for seq, text := range lines {
+			mine[seq] = stampedLine{lineTime(text), ms[i].Name, ms[i].Service, seq, text}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		all = append(all, mine...)
+		if len(all) > 2*composeLogsMaxLines {
+			sortLines(all)
+			all = append([]stampedLine(nil), all[len(all)-composeLogsMaxLines:]...)
+			dropped = true
+		}
 	})
 
 	out := composeLogsJSON{Lines: []composeLogLineJSON{}, Skipped: []composeLogSkippedJSON{}, Truncated: cut}
-	var all []stampedLine
 	for i, m := range ms {
 		switch {
-		case !ran[i] || (results[i].err != nil && !errors.Is(results[i].err, dockerc.ErrLogsUnavailable)):
+		case !ran[i] || panicked[i] || (errs[i] != nil && !errors.Is(errs[i], dockerc.ErrLogsUnavailable)):
 			out.Skipped = append(out.Skipped, composeLogSkippedJSON{m.Name, skipUnavailable})
-		case results[i].err != nil:
+		case errs[i] != nil:
 			out.Skipped = append(out.Skipped, composeLogSkippedJSON{m.Name, skipLogsUnavailable})
-		default:
-			lines := results[i].res.Lines
-			if len(lines) > tail {
-				lines = lines[len(lines)-tail:]
-			}
-			for seq, text := range lines {
-				all = append(all, stampedLine{lineTime(text), m.Name, m.Service, seq, text})
-			}
 		}
 	}
 	sort.Slice(out.Skipped, func(a, b int) bool { return out.Skipped[a].Container < out.Skipped[b].Container })
 
-	sort.SliceStable(all, func(a, b int) bool {
-		x, y := all[a], all[b]
-		if !x.at.Equal(y.at) {
-			return x.at.Before(y.at)
-		}
-		if x.container != y.container {
-			return x.container < y.container
-		}
-		return x.seq < y.seq
-	})
+	sortLines(all)
+	if dropped {
+		out.Truncated = true
+	}
 	if len(all) > composeLogsMaxLines {
 		all = all[len(all)-composeLogsMaxLines:]
 		out.Truncated = true
@@ -336,4 +349,20 @@ func readComposeLogs(ctx context.Context, cl dockerc.Client, ms []dockerc.Compos
 		out.Lines = append(out.Lines, composeLogLineJSON{l.service, l.container, l.text})
 	}
 	return out
+}
+
+// sortLines orders lines oldest first: timestamp, then container name, then
+// the order in the container's own output. The order is total, so trimming to
+// the newest N at any point gives the same result as trimming once at the end.
+func sortLines(all []stampedLine) {
+	sort.Slice(all, func(a, b int) bool {
+		x, y := all[a], all[b]
+		if !x.at.Equal(y.at) {
+			return x.at.Before(y.at)
+		}
+		if x.container != y.container {
+			return x.container < y.container
+		}
+		return x.seq < y.seq
+	})
 }

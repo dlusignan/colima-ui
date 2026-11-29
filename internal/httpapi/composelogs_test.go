@@ -315,3 +315,55 @@ func TestComposeLogsServiceFilterReadsOnlyThatService(t *testing.T) {
 		t.Fatalf("%d reads", n)
 	}
 }
+
+func TestComposeLogsPanickingReadIsSkipped(t *testing.T) {
+	e := newComposeEnv(t)
+	ms := shopMembers(3)
+	e.fake.ComposeMembers["shop"] = ms
+	e.fake.LogResult = dockerc.LogResult{Lines: []string{ts(1, 0) + " ok"}}
+	e.fake.LogHook = func(_ context.Context, id string) error {
+		if id == ms[1].FullID {
+			panic("log text that must not be logged")
+		}
+		return nil
+	}
+	code, got, body := e.logs(t, "")
+	if code != 200 || len(got.Lines) != 2 || len(got.Skipped) != 1 ||
+		got.Skipped[0] != (composeLogSkippedJSON{ms[1].Name, "unavailable"}) {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// The merge keeps only the newest lines while reading, and must give the same
+// answer as sorting everything at once.
+func TestComposeLogsIncrementalTrimMatchesFullSort(t *testing.T) {
+	e := newComposeEnv(t)
+	ms := shopMembers(20)
+	e.fake.ComposeMembers["shop"] = ms
+	e.fake.LogResults = map[string]dockerc.LogResult{}
+	var all []stampedLine
+	for i, m := range ms {
+		var lines []string
+		for j := 0; j < 500; j++ {
+			// Interleaved, with many equal stamps to exercise the ties.
+			l := ts((j*7+i)%40, 0) + fmt.Sprintf(" c%d-%d", i, j)
+			lines = append(lines, l)
+			all = append(all, stampedLine{lineTime(l), m.Name, m.Service, j, l})
+		}
+		e.fake.LogResults[m.FullID] = dockerc.LogResult{Lines: lines}
+	}
+	sortLines(all)
+	want := all[len(all)-1000:]
+	code, got, body := e.logs(t, "tail=500")
+	if code != 200 {
+		t.Fatalf("%d %.100s", code, body)
+	}
+	if !got.Truncated || len(got.Lines) != 1000 {
+		t.Fatalf("%d lines", len(got.Lines))
+	}
+	for i, l := range got.Lines {
+		if l.Text != want[i].text || l.Container != want[i].container {
+			t.Fatalf("line %d differs", i)
+		}
+	}
+}
