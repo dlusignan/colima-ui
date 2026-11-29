@@ -157,6 +157,7 @@ const mapped: Record<string, Mapping> = {
   '3.30#1': { shape: s.pullImageAcceptedShape },
   '3.43#0': { shape: s.composeJobAcceptedShape },
   '3.47#0': { shape: s.composeProjectShape },
+  '3.48#0': { shape: s.composeLogsShape },
   '3.13#0': { shape: s.volumeListShape },
   '3.14#0': { shape: s.networkListShape },
   '3.15#0': { shape: s.engineInfoShape },

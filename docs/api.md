@@ -129,7 +129,7 @@ For `422`, `details.fields` maps each rejected field name to a message. The volu
 
 ## 3. Routes
 
-There are 60 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 61 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -193,6 +193,7 @@ There are 60 routes under `/api` plus `/healthz`. All `/api` routes need the tok
 | `POST` | `/api/profiles/{name}/compose/{project}/restart` | Stop, then start, a Compose project as a job (3.43) |
 | `POST` | `/api/profiles/{name}/compose/{project}/remove` | Remove the containers of a stopped Compose project as a job; needs a confirmation text (3.43) |
 | `GET` | `/api/profiles/{name}/compose/{project}` | Read one Compose project: services, dependencies and container states (3.47) |
+| `GET` | `/api/profiles/{name}/compose/{project}/logs` | One merged, time-ordered log snapshot of the containers of a Compose project (3.48) |
 | `GET` | `/api/events` | Server Sent Events stream |
 
 ### 3.1 `GET /healthz`
@@ -1890,9 +1891,39 @@ Response `200`:
 
 Errors, on top of the shared ones of 1.3: `404` `not_found` (invalid project name, or no containers), `409` `invalid_state` (the VM is not running, the profile does not use Docker, or `details.reason` `project_too_large`), `400` `bad_request` (a body), `502` `docker_unavailable` (the containers could not be listed). Docker's error text is never returned.
 
+### 3.48 `GET /api/profiles/{name}/compose/{project}/logs`
+
+Token: yes. Request body: none (empty only; anything else, `{}` included, is `400 bad_request`). One merged, time-ordered log snapshot of a Compose project, so the user does not open each container's logs one by one. It is a read: no busy check, no action log row, no follow mode and no streaming, and `HEAD` and other methods are `405`. `{project}`, the profile rules, the member list (one-off containers excluded) and the 200 member limit (`409 invalid_state`, `details.reason` `project_too_large`) are those of 3.47; the member list is read first, and a valid name with no containers is `404 not_found`.
+
+Query parameters, both optional:
+
+1. `tail`: lines read per container. The default is 100. It must be a plain base 10 integer from 1 to 500 (leading zeros are allowed; no sign, spaces, hex or decimals). Unlike 3.16, a value above 500 is not clamped: it is refused. A value outside the range, an empty value or a repeated `tail` returns `400 invalid_range` with `details.parameter` `tail`.
+2. `service`: read only the containers of one service. It must match the service name rule of 3.47. A repeated, empty or malformed `service` returns `400 invalid_range` with `details.parameter` `service`. Both format errors (`400`) are checked after the profile gate (an unknown profile is `404` and a stopped one `409` first) and before any Docker call. A name that is not a service of the project (no member carries it and no member's `depends_on` names it, the same services 3.47 lists) is `404 not_found`; a service that exists but has no container answers an empty `lines`.
+
+Response `200`:
+
+```json
+{
+  "lines": [
+    { "service": "db", "container": "shop-db-1", "text": "2026-11-28T10:00:00.000000000Z ready" }
+  ],
+  "truncated": false,
+  "skipped": [{ "container": "shop-web-1", "reason": "logs_unavailable" }]
+}
+```
+
+1. The route reads the last `tail` lines of at most 20 containers, with the log read of 3.16, at most 8 reads in flight, under one 15 second budget for the whole request. When more than 20 containers match, it reads the 20 that started most recently (Docker's start time, read with one inspect per container, at most 8 at a time, within the first 3 seconds of the budget; a container whose start time is unknown or that never started counts as the oldest, ties by name) and `truncated` is `true`.
+2. A container whose read fails, times out, is not reached before the budget ends, or whose log driver does not keep readable logs is not in `lines` and is listed in `skipped`, sorted by container name, with one of two fixed reasons: `logs_unavailable` (the log driver cannot be read) or `unavailable` (anything else). No Docker text is returned or logged. The other containers are still returned. `skipped` is `[]` when nothing was skipped.
+3. All lines are merged by Docker's timestamp. Ties are ordered by container name, then by the order in the container's own output. A line without a readable timestamp counts as the oldest. The newest 1000 lines overall are kept, in time order, oldest first.
+4. `text` follows 3.16: it starts with Docker's timestamp, is UTF-8 (invalid bytes are replaced with U+FFFD), has the trailing `\n` and `\r` removed and is cut at 4000 characters, timestamp included. `service` is the service label, or `""` for a container without a valid one; `container` is the plain container name, or the short id.
+5. `truncated` is `true` when more than 20 containers matched, when more than 1000 lines were left out, or when lines were dropped to keep the encoded response under 1 MiB (the oldest lines first). Older output beyond `tail` lines and a shortened line do not set it.
+6. Lines are raw container output. They can contain ANSI escape sequences, control characters and secrets, so clients must render them as plain text and never as HTML. The backend never logs or stores them.
+
+Errors, on top of the shared ones of 1.3: `400` `invalid_range` (`tail` or `service`), `400` `bad_request` (a body), `404` `not_found` (invalid project name, no containers, or an unknown service), `405` (a method other than `GET`), `409` `invalid_state` (the VM is not running, the profile does not use Docker, or `project_too_large`), `502` `docker_unavailable` (the containers could not be listed). Docker's error text is never returned.
+
 ## 4. Routes that do not exist
 
-By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause, unpause (3.36), remove and prune of stopped containers (3.39, 3.40) (no kill, rename, exec or forced removal), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. The build cache can be deleted as a whole (3.42), but not selectively (no age limit, kept storage, filters or single records), and the usage read (3.41) has no per-object detail. Images can be tagged, inspected, removed, pruned (3.26 to 3.29), pulled by tag or digest from public registries (3.30) and run from an allowlist of settings (3.46: no privileged mode, devices, host namespaces, bind mounts, command or entrypoint), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
+By design the API has no route for arbitrary commands (the Kubernetes routes of 3.34 run four fixed verbs, and none of them enables or configures Kubernetes), container control other than start, stop, restart, pause, unpause (3.36), remove and prune of stopped containers (3.39, 3.40) (no kill, rename, exec or forced removal), profile renaming, YAML editing, or VM and control logs. Profiles can be created (3.17) with the basic and advanced settings, host folder mounts and environment variables, and nothing else. These `colima start` options are deliberately not supported: `--disk-image` and `--force-disk-image` (a custom disk image is an arbitrary file), `--k3s-arg` (raw k3s arguments), `--edit`, `--editor` and `--foreground` (interactive editor and a process that never returns), `--template`, `--save-config` (Colima's default, saving the settings, is left as it is) and `--downloader`. Mounts and environment variables of an existing profile cannot be edited here either; they cannot be renamed here (Colima has no rename); a whole profile can be deleted (3.32), and Colima's download cache can be cleared (3.35), but no other Colima maintenance command (`template`, `update` of the Colima binary itself) is reachable. Container output is readable, but only as a bounded snapshot (see 3.16 and, merged per Compose project, 3.48), never as a stream. Volumes can be created, inspected, removed and pruned (3.18 to 3.21), but volume drivers, driver options, copying data in or out, and the volume's host path are not available. Networks can be created (bridge driver only), inspected, removed and pruned (3.22 to 3.25), but other drivers, driver and IPAM options beyond one subnet, and connecting or disconnecting containers are not available. The build cache can be deleted as a whole (3.42), but not selectively (no age limit, kept storage, filters or single records), and the usage read (3.41) has no per-object detail. Images can be tagged, inspected, removed, pruned (3.26 to 3.29), pulled by tag or digest from public registries (3.30) and run from an allowlist of settings (3.46: no privileged mode, devices, host namespaces, bind mounts, command or entrypoint), but push, save, load, import, build, registry login and credentials (private registries), pulling every tag of a repository, and choosing a platform are not available. A separate "current usage" route is also not defined, see 3.9.
 
 ## 5. Event stream
 

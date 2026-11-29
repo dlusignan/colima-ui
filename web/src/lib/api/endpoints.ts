@@ -45,6 +45,7 @@ import type {
   ProfileList,
   NetworkDetail,
   ComposeJobAccepted,
+  ComposeLogs,
   ComposeProject,
   ComposeVerb,
   NetworkPruneResult,
@@ -184,6 +185,16 @@ export const api = {
   /** Reads one Compose project (docs/api.md 3.47): a read, so fetch it with the container list's cadence. */
   getComposeProject: (name: string, project: string, signal?: AbortSignal) =>
     request<ComposeProject>('GET', `/api/profiles/${enc(name)}/compose/${enc(project)}`, { signal }),
+  /**
+   * Reads one merged log snapshot of a Compose project (docs/api.md 3.48): a read, never a stream. `tail` is
+   * lines per container (1 to 500, default 100); `service` limits it to one service. Lines are raw output.
+   */
+  getComposeLogs: (name: string, project: string, params: { tail?: number; service?: string } = {}, signal?: AbortSignal) =>
+    request<ComposeLogs>(
+      'GET',
+      withQuery(`/api/profiles/${enc(name)}/compose/${enc(project)}/logs`, { ...params }),
+      { signal },
+    ),
   getContainer: (name: string, id: string, signal?: AbortSignal) =>
     request<ContainerDetail>('GET', `/api/profiles/${enc(name)}/containers/${enc(id)}`, { signal }),
   getContainerLogs: (name: string, id: string, tail?: number, signal?: AbortSignal) =>
