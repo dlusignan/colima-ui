@@ -28,6 +28,8 @@ type containerHealth struct {
 	RestartCount int
 	OOMKilled    bool
 	ExitCode     int
+	// Health is Docker's health status, "" for no health check.
+	Health string
 }
 
 type healthKey struct{ fullID, state string }
@@ -134,11 +136,14 @@ loop:
 			if err != nil {
 				return
 			}
-			h := containerHealth{RestartCount: max(d.RestartCount, 0), OOMKilled: d.OOMKilled, ExitCode: d.ExitCode}
+			h := containerHealth{RestartCount: max(d.RestartCount, 0), OOMKilled: d.OOMKilled, ExitCode: d.ExitCode, Health: d.Health}
 			c.put(profile, j.key, h)
 			out[j.idx] = &h // each goroutine owns its own index
 		}()
 	}
+	// wg.Wait relies on InspectContainer honouring bctx (the shared budget and
+	// the request's cancellation): a client that ignored it would hold the
+	// request past healthBudget.
 	wg.Wait()
 	return out
 }

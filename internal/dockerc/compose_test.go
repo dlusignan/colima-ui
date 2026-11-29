@@ -162,6 +162,18 @@ func TestParseDependsOn(t *testing.T) {
 	}
 }
 
+func TestParseDependsOnFlagsUnknownConditions(t *testing.T) {
+	got := parseDependsOn("a:weird:true,b:weird,b:service_healthy,c:service_started,d,e:")
+	var out []string
+	for _, d := range got {
+		out = append(out, fmt.Sprintf("%s/%s/%v", d.Service, d.Condition, d.Unknown))
+	}
+	want := "a/service_started/true b/service_healthy/false c/service_started/false d/service_started/false e/service_started/false"
+	if strings.Join(out, " ") != want {
+		t.Fatalf("got %v", out)
+	}
+}
+
 func TestValidComposeProject(t *testing.T) {
 	for _, ok := range []string{"a", "web", "my-app_2", "0abc", strings.Repeat("a", 64)} {
 		if !ValidComposeProject(ok) {
@@ -220,6 +232,18 @@ func TestComposeProjectSendsATypedLabelFilter(t *testing.T) {
 	}
 	if len(f) != 1 || len(f["label"]) != 2 || f["label"][0] != "com.docker.compose.project=web" || f["label"][1] != "com.docker.compose.oneoff=False" || u.Query().Get("all") != "1" {
 		t.Fatalf("query = %s", u.RawQuery)
+	}
+}
+
+func TestComposeProjectReportsUnknownConditionsThroughTheRealClient(t *testing.T) {
+	d := &composeDocker{body: fmt.Sprintf(`[{"Id":%q,"Names":["/x"],"State":"running","Labels":{"com.docker.compose.project":"web","com.docker.compose.service":"api","com.docker.compose.depends_on":"db:weird:true,cache:service_healthy:true"}}]`, cid('a'))}
+	got, err := d.client(t).ComposeProject(context.Background(), "web")
+	if err != nil || len(got) != 1 || len(got[0].DependsOn) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	db, cache := got[0].DependsOn[0], got[0].DependsOn[1]
+	if db.Service != "db" || db.Condition != ConditionStarted || !db.Unknown || cache.Unknown || cache.Condition != ConditionHealthy {
+		t.Fatalf("deps = %+v", got[0].DependsOn)
 	}
 }
 

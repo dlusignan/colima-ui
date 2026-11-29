@@ -116,8 +116,10 @@ type composeRoutes struct {
 	jobs  ComposeJobs
 	audit ActionRecorder
 	w     *dockerWriter
-	wait  time.Duration
-	poll  time.Duration
+	// health caches the member inspects of the read route, like the list.
+	health healthCache
+	wait   time.Duration
+	poll   time.Duration
 }
 
 func composeProjectNotFound() *APIError {

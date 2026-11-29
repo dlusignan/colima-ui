@@ -1,10 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 	"github.com/dlusignan/colima-ui/internal/operations"
@@ -169,5 +173,121 @@ func TestComposeReadNeedsTheToken(t *testing.T) {
 	e.h.ServeHTTP(rec, req)
 	if rec.Code != 401 || len(e.fake.Calls()) != 0 {
 		t.Fatalf("%d", rec.Code)
+	}
+}
+
+func manyMembers(n int) []dockerc.ComposeMember {
+	out := make([]dockerc.ComposeMember, n)
+	for i := range out {
+		out[i] = dockerc.ComposeMember{FullID: fmt.Sprintf("%064x", i+1), Name: fmt.Sprintf("m%03d", i), Service: "svc", State: "running"}
+	}
+	return out
+}
+
+func TestComposeReadCachesInspects(t *testing.T) {
+	e := newComposeEnv(t)
+	if code, _, body := e.get(t, "web"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	first := len(e.fake.CallsTo("InspectContainer"))
+	if first != 3 {
+		t.Fatalf("first read inspected %d", first)
+	}
+	code, got, _ := e.get(t, "web")
+	if code != 200 || len(e.fake.CallsTo("InspectContainer")) != first {
+		t.Fatalf("second read within 10s must not inspect: %d", len(e.fake.CallsTo("InspectContainer")))
+	}
+	if h := got.Services[0].Containers[0].Health; h == nil || *h != "healthy" {
+		t.Fatalf("cached health lost: %v", h)
+	}
+}
+
+func TestComposeReadFailuresAreNotCached(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.FailWith("InspectContainer", dockerc.ErrDockerUnavailable)
+	e.get(t, "web")
+	e.fake.FailWith("InspectContainer", nil)
+	_, got, _ := e.get(t, "web")
+	if c := got.Services[0].Containers[0]; c.RestartCount == nil {
+		t.Fatalf("a failure was cached: %+v", c)
+	}
+}
+
+func TestComposeReadInspectCapAndConcurrency(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.ComposeMembers["big"] = manyMembers(150)
+	var cur, peak atomic.Int32
+	e.fake.ContainerHook = func(ctx context.Context, method, _ string) error {
+		if method != "InspectContainer" {
+			return nil
+		}
+		n := cur.Add(1)
+		defer cur.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
+		return nil
+	}
+	code, got, body := e.get(t, "big")
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if n := len(e.fake.CallsTo("InspectContainer")); n != healthMaxContainers {
+		t.Fatalf("inspected %d, want the cap %d", n, healthMaxContainers)
+	}
+	if p := peak.Load(); p > int32(healthMaxInFlight) {
+		t.Fatalf("peak in flight %d", p)
+	}
+	known := 0
+	for _, c := range got.Services[0].Containers {
+		if c.RestartCount != nil {
+			known++
+		}
+	}
+	if got.Services[0].Total != 150 || known != healthMaxContainers {
+		t.Fatalf("total %d known %d", got.Services[0].Total, known)
+	}
+}
+
+func TestComposeReadBudgetEndsASlowInspect(t *testing.T) {
+	old := healthBudget
+	healthBudget = 50 * time.Millisecond
+	t.Cleanup(func() { healthBudget = old })
+	e := newComposeEnv(t)
+	slow := cidc('3')
+	e.fake.ContainerHook = func(ctx context.Context, method, id string) error {
+		if method == "InspectContainer" && id == slow {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	start := time.Now()
+	code, got, body := e.get(t, "web")
+	if code != 200 || time.Since(start) > 2*time.Second {
+		t.Fatalf("%d after %v: %s", code, time.Since(start), body)
+	}
+	for _, s := range got.Services {
+		for _, c := range s.Containers {
+			if (c.FullID == slow) != (c.RestartCount == nil) {
+				t.Fatalf("%+v", c)
+			}
+		}
+	}
+}
+
+func TestComposeReadDropsUnknownConditionFlag(t *testing.T) {
+	e := newComposeEnv(t)
+	e.fake.ComposeMembers["shop"] = []dockerc.ComposeMember{
+		{FullID: cidc('a'), Name: "a", Service: "web", State: "running",
+			DependsOn: []dockerc.ComposeDependency{{Service: "cache", Condition: dockerc.ConditionStarted, Unknown: true}, dep("db", dockerc.ConditionHealthy)}},
+	}
+	_, got, _ := e.get(t, "shop")
+	if len(got.Services) != 2 || got.Services[0].Name != "db" || len(got.Services[1].DependsOn) != 1 {
+		t.Fatalf("%+v", got.Services)
 	}
 }

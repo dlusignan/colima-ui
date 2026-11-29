@@ -129,7 +129,7 @@ For `422`, `details.fields` maps each rejected field name to a message. The volu
 
 ## 3. Routes
 
-There are 59 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
+There are 60 routes under `/api` plus `/healthz`. All `/api` routes need the token and can also return `401` and `403` as described in 1.1, so those two are not repeated in each error table.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -1845,7 +1845,7 @@ Audit: one action log row `docker.image.run` per request that reaches Docker, wi
 
 Token: yes. Request body: none (empty only; anything else, `{}` included, is `400 bad_request`). Reads one Compose project as a whole, for a project page. It is a read: no busy check (it answers while a job holds the profile's slot) and no action log row, and clients must not poll it faster than the container list (3.10). `{project}` follows 3.43: a name that does not match `^[a-z0-9][a-z0-9_-]*$` or is over 64 characters is `404 not_found` before the profile is read and before any Docker call, and a valid name with no containers is `404 not_found` too.
 
-The members are found as in 3.43 (the project label filter, checked again; one-off `compose run` containers are not members; more than 200 members is `409 invalid_state` with `details.reason` `project_too_large` and `details.limit` `200`). The route then makes one inspect call per member for health and restart count, at most 100 members, 8 at a time, under one shared 3 second budget. A member in state `created`, past the cap, or whose inspect failed or timed out has `null` for both fields: never `0` by default. Only allowlisted fields are returned; environment, command, labels and mounts are never read.
+The members are found as in 3.43 (the project label filter, checked again; one-off `compose run` containers are not members; more than 200 members is `409 invalid_state` with `details.reason` `project_too_large` and `details.limit` `200`). The route then makes one inspect call per member for health and restart count, at most 100 members, 8 at a time, under one shared 3 second budget. A member in state `created`, past the cap, or whose inspect failed or timed out has `null` for both fields: never `0` by default. Results are cached per profile, full id and state for 10 seconds, like the list enrichment (failures are not cached), so a second read within 10 seconds makes no inspect call. Only allowlisted fields are returned; environment, command, labels and mounts are never read.
 
 Response `200`:
 
@@ -1869,7 +1869,7 @@ Response `200`:
 ```
 
 1. `services` has one entry per service named by a member's service label, plus any service named in a `depends_on` that has no container (listed with `containers: []`, `running` and `total` `0`), sorted by name. A service name must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` (at most 64 characters); a member whose service label is missing or invalid counts under `ungrouped` and appears in no service.
-2. `dependsOn` is deduplicated by service, sorted by service, and uses only valid service names and the conditions `service_started`, `service_healthy` and `service_completed_successfully`; any other entry is dropped. The edges of all containers of a service are merged (they share the label), and when two name the same dependency the stronger condition wins (`service_completed_successfully`, then `service_healthy`, then `service_started`).
+2. `dependsOn` is deduplicated by service, sorted by service, and uses only valid service names and the conditions `service_started`, `service_healthy` and `service_completed_successfully`. An entry whose condition is none of these is dropped (the project jobs, 3.43, read it as `service_started`; this route does not); a missing condition is `service_started`. The edges of all containers of a service are merged (they share the label), and when two name the same dependency the stronger condition wins (`service_completed_successfully`, then `service_healthy`, then `service_started`).
 3. `containers` are sorted by name (then full id). `id` is the first 12 characters of `fullId`, `name` is the plain container name or the short id, and `state` is Docker's list state word. `health` is Docker's health status (`starting`, `healthy`, `unhealthy`) and `null` for a container without a health check or an unknown one; `restartCount` is never negative and `null` when unknown. `running` counts the containers whose state is `running`; `total` counts all of them.
 
 Errors, on top of the shared ones of 1.3: `404` `not_found` (invalid project name, or no containers), `409` `invalid_state` (the VM is not running, the profile does not use Docker, or `details.reason` `project_too_large`), `400` `bad_request` (a body), `502` `docker_unavailable` (the containers could not be listed). Docker's error text is never returned.

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/dlusignan/colima-ui/internal/dockerc"
 )
@@ -74,53 +73,27 @@ func (c *composeRoutes) read(w http.ResponseWriter, r *http.Request) error {
 				if len(members) == 0 {
 					return composeProjectNotFound()
 				}
-				out = buildComposeProject(project, members, inspectMembers(ctx, cl, members))
+				out = buildComposeProject(project, members, c.inspectMembers(ctx, r.PathValue("name"), cl, members))
 				return nil
 			}}, nil
 		},
 	})
 }
 
-// inspectMembers reads health and restart count for the members, bounded like
-// the list enrichment (healthMaxContainers, healthMaxInFlight, healthBudget). A
-// nil entry is unknown: created, past the cap, failed or out of time.
-func inspectMembers(ctx context.Context, cl dockerc.Client, ms []dockerc.ComposeMember) []*dockerc.ContainerDetail {
-	out := make([]*dockerc.ContainerDetail, len(ms))
-	bctx, cancel := context.WithTimeout(ctx, healthBudget)
-	defer cancel()
-	sem := make(chan struct{}, healthMaxInFlight)
-	var wg sync.WaitGroup
-	n := 0
-loop:
+// inspectMembers reads health and restart count for the members through the
+// shared enrichment (healthCache.enrich: cache of 10 seconds per profile, full
+// id and state, failures not cached; at most healthMaxContainers members,
+// healthMaxInFlight at a time, one healthBudget). A nil entry is unknown:
+// created, past the cap, failed or out of time.
+func (c *composeRoutes) inspectMembers(ctx context.Context, profile string, cl dockerc.Client, ms []dockerc.ComposeMember) []*containerHealth {
+	list := make([]dockerc.Container, len(ms))
 	for i, m := range ms {
-		if n >= healthMaxContainers {
-			break
-		}
-		if m.State == "created" || !dockerc.ValidContainerID(m.FullID) {
-			continue
-		}
-		n++
-		select {
-		case sem <- struct{}{}:
-		case <-bctx.Done():
-			break loop
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			d, err := cl.InspectContainer(bctx, m.FullID)
-			if err != nil {
-				return
-			}
-			out[i] = &d // each goroutine owns its own index
-		}()
+		list[i] = dockerc.Container{FullID: m.FullID, State: m.State}
 	}
-	wg.Wait()
-	return out
+	return c.health.enrich(ctx, profile, cl, list)
 }
 
-func buildComposeProject(project string, ms []dockerc.ComposeMember, details []*dockerc.ContainerDetail) composeProjectJSON {
+func buildComposeProject(project string, ms []dockerc.ComposeMember, details []*containerHealth) composeProjectJSON {
 	type svc struct {
 		containers []composeContainerJSON
 		deps       map[string]string
@@ -146,7 +119,7 @@ func buildComposeProject(project string, ms []dockerc.ComposeMember, details []*
 			cj.ID = m.FullID[:12]
 		}
 		if d := details[i]; d != nil {
-			rc := max(d.RestartCount, 0)
+			rc := d.RestartCount
 			cj.RestartCount = &rc
 			if d.Health != "" {
 				h := d.Health
@@ -156,7 +129,7 @@ func buildComposeProject(project string, ms []dockerc.ComposeMember, details []*
 		s.containers = append(s.containers, cj)
 		for _, d := range m.DependsOn {
 			rank := conditionRank[d.Condition]
-			if rank == 0 || !dockerc.ValidComposeService(d.Service) {
+			if d.Unknown || rank == 0 || !dockerc.ValidComposeService(d.Service) {
 				continue
 			}
 			if cur := s.deps[d.Service]; conditionRank[cur] < rank {
