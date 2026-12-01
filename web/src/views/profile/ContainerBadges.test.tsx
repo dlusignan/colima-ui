@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -83,6 +83,40 @@ describe('container badges in the tables', () => {
     expect(screen.getByRole('img', { name: 'Restarts: 2' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Exit 137' })).toBeTruthy()
     expect(screen.queryByText('Exit 0')).toBeNull()
+    await expectNoA11yViolations(container)
+  })
+})
+
+describe('port ranges in the tables', () => {
+  it('collapse in both tables and a Compose group, fold past 6 labels, and pass axe', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ containerPort: 4510 + i, protocol: 'tcp', hostIp: null, hostPort: null }))
+    const odd = [1, 3, 5, 7, 9, 11, 13].map((p) => ({ containerPort: p, protocol: 'tcp', hostIp: null, hostPort: null }))
+    vi.spyOn(api, 'getContainers').mockResolvedValue({
+      containers: [
+        make({ name: 'big', ports: [...many, { containerPort: 4566, protocol: 'tcp', hostIp: '0.0.0.0', hostPort: 4566 }] }),
+        make({ name: 'grouped', composeProject: 'proj', composeService: 'web', ports: many }),
+        make({ name: 'dead', state: 'exited', status: 'Exited (0) 1 minute ago', ports: many }),
+        make({ name: 'odd', ports: odd }),
+      ],
+    })
+    const { container } = render(
+      <QueryClientProvider client={createTestClient()}>
+        <MemoryRouter>
+          <ToastProvider>
+            <ContainersPanel profile={profileFixture({ name: 'dev', status: 'running', runtime: 'docker' })} />
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((await screen.findAllByText('4510-4559/tcp')).length).toBe(3)
+    expect(screen.queryByRole('link', { name: '4510-4559/tcp' })).toBeNull()
+    expect(screen.getByRole('link', { name: '4566:4566/tcp' })).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: 'Show 2 more ports' })
+    expect(screen.queryByText('13/tcp')).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByText('13/tcp')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer ports' }))
+    expect(screen.queryByText('13/tcp')).toBeNull()
     await expectNoA11yViolations(container)
   })
 })
