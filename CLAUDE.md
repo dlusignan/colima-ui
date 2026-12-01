@@ -57,6 +57,14 @@ Invariants that span multiple components:
 - Container and image data uses the Docker Engine API (a hand-written client over the Colima-exposed Unix socket), not CLI parsing.
 - Frontend: React with a query cache library for REST data and a single SSE connection for live data. Planned views: dashboard, profile detail, capacity charts, config editor, operation log (xterm.js), plus a Cmd+K command palette (cmdk). Styling is Tailwind CSS with shadcn/ui components copied into the repo (not a dependency), a dark terminal-style default, and themes driven by CSS variables (a light theme ships too). Charts use uPlot, with Recharts as fallback. Retro component libraries (NES.css, 98.css) are deliberately avoided. See the C4 doc's "Frontend visual design" section.
 
+## UI design rules
+
+1. Every table column named `Actions` contains exactly one `Actions` menu button built with the shared `web/src/components/MenuButton.tsx`, never inline buttons. Its accessible name is `Actions for <row name>`.
+2. The menu lists the row's actions. A destructive action (remove, delete, prune of one item) is last, after a divider, in destructive style. Each item keeps its disabled reason, its confirmation and its request code.
+3. A read-only navigation link that has its own column (such as `Logs`) may stay outside the menu.
+4. Page toolbars, group header rows (such as the Compose project row), banners, dialogs and the profile page header are not Actions columns and keep their buttons.
+5. New tables follow the rule from the start. `web/src/views/actionsColumnRule.test.tsx` fails when a table renders an `Actions` header over inline buttons; add a new table to it.
+
 ## Security requirements
 
 The backend is the security perimeter, since controlling the VM and Docker socket is effectively controlling the machine:

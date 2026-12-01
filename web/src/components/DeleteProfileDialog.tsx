@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ApiError } from '@/lib/api/client'
 import type { Profile } from '@/lib/api/types'
+import { deleteBlockedReason } from '@/components/profileActionRules'
 import { useProfileContents } from '@/lib/api/useProfileContents'
 
 interface DeleteProfileDialogProps {
@@ -19,13 +20,6 @@ interface DeleteProfileDialogProps {
 const NOT_EMPTY = 'Docker elements must be removed before this VM can be deleted.'
 const START_FIRST = 'Start the profile first so its Docker contents can be checked.'
 const CANNOT_CHECK = 'Its Docker contents cannot be checked, so make sure nothing you need is inside.'
-
-/** Why the button is off, or null when the dialog may open. */
-function blockedReason(busy: boolean, unavailable: boolean) {
-  if (busy) return 'Another job is running on this profile.'
-  if (unavailable) return 'Colima is not available.'
-  return null
-}
 
 /** Fixed text for a failed contents read; server text is never shown. */
 function errorText(error: unknown): { text: string; retry: boolean } {
@@ -59,7 +53,7 @@ interface BodyProps {
  * opening, the runtime-data box starts unchecked and a double confirm is
  * guarded per opening.
  */
-function DeleteDialogBody({ profile, onClose, onDelete }: BodyProps) {
+export function DeleteDialogBody({ profile, onClose, onDelete }: BodyProps) {
   const { name } = profile
   // A broken VM (listed as unknown) cannot be asked; the server decides.
   const broken = profile.status === 'unknown'
@@ -166,7 +160,7 @@ function DeleteDialogBody({ profile, onClose, onDelete }: BodyProps) {
  */
 export function DeleteProfileDialog({ profile, busy, unavailable, onDelete }: DeleteProfileDialogProps) {
   const [open, setOpen] = useState(false)
-  const reason = blockedReason(busy, unavailable)
+  const reason = deleteBlockedReason(busy, unavailable)
   // A job started meanwhile: close, so the dialog does not come back when it ends.
   if (open && reason !== null) setOpen(false)
   return (

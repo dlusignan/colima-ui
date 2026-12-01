@@ -9,6 +9,7 @@ import type { DockerNetwork, NetworkDetail, NetworkPruneResult } from '@/lib/api
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
 import { expectNoA11yViolations } from '@/test/axe'
+import { chooseRowAction, openRowMenu, expectRowActionDisabled } from '@/test/rowMenu'
 import { profileFixture } from '@/test/fixtures'
 import { createTestClient } from '@/test/queryWrapper'
 import { NetworksSection } from './NetworksSection'
@@ -220,7 +221,7 @@ describe('inspect network', () => {
       const s = setup()
       await screen.findByRole('table', { name: 'Networks in dev' })
       expect(get).not.toHaveBeenCalled()
-      await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-app' }))
+      await chooseRowAction(s.user, 'synthetic-app', 'Inspect')
       const d = within(await screen.findByRole('dialog'))
       expect(await d.findByText('172.28.0.0/16')).toBeInTheDocument()
       expect(get).toHaveBeenCalledWith('dev', 'synthetic-app', expect.anything())
@@ -244,7 +245,7 @@ describe('inspect network', () => {
     const get = vi.spyOn(api, 'getNetwork').mockResolvedValue({ ...detail, name: 'abcdef012345' })
     const s = setup([net('999999999999', 'abcdef012345', 0)])
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Inspect abcdef012345' }))
+    await chooseRowAction(s.user, 'abcdef012345', 'Inspect')
     await waitFor(() => expect(get).toHaveBeenCalledWith('dev', 'abcdef012345', expect.anything()))
   })
 
@@ -255,7 +256,7 @@ describe('inspect network', () => {
       .mockResolvedValue({ ...detail, subnets: [], containers: [] })
     const s = setup()
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-app' }))
+    await chooseRowAction(s.user, 'synthetic-app', 'Inspect')
     const d = within(await screen.findByRole('dialog'))
     expect(await d.findByRole('alert')).toHaveTextContent('The network could not be loaded.')
     await s.user.click(d.getByRole('button', { name: 'Retry' }))
@@ -270,7 +271,7 @@ describe('inspect network', () => {
     vi.spyOn(api, 'getNetwork').mockRejectedValue(new ApiError(404, 'not_found', 'x'))
     const s = setup()
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Inspect')
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument()
   })
 })
@@ -281,12 +282,8 @@ describe('remove network', () => {
     const remove = vi.spyOn(api, 'removeNetwork')
     await screen.findByRole('table', { name: 'Networks in dev' })
     for (const name of ['bridge', 'host', 'none', 'BRIDGE']) {
-      const button = screen.getByRole('button', { name: `Remove ${name}` })
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-      expect(button).toHaveAccessibleDescription('Built into Docker')
-      await s.user.click(button)
+      await expectRowActionDisabled(s.user, name, 'Remove', 'Built into Docker')
     }
-    expect(screen.getAllByText('Built into Docker')).toHaveLength(4)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(remove).not.toHaveBeenCalled()
   })
@@ -295,11 +292,8 @@ describe('remove network', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeNetwork')
     await screen.findByRole('table', { name: 'Networks in dev' })
-    const many = screen.getByRole('button', { name: 'Remove synthetic-app' })
-    expect(many).toHaveAccessibleDescription('2 containers attached')
-    expect(screen.getByText('2 containers attached')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Remove synthetic-one' })).toHaveAccessibleDescription('1 container attached')
-    await s.user.click(many)
+    await expectRowActionDisabled(s.user, 'synthetic-app', 'Remove', '2 containers attached')
+    await expectRowActionDisabled(s.user, 'synthetic-one', 'Remove', '1 container attached')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(remove).not.toHaveBeenCalled()
   })
@@ -308,7 +302,7 @@ describe('remove network', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeNetwork').mockResolvedValue(undefined)
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     expect(d.getByRole('heading', { name: 'Remove network synthetic-old?' })).toBeInTheDocument()
     expect(d.queryByRole('textbox')).not.toBeInTheDocument()
@@ -326,7 +320,7 @@ describe('remove network', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeNetwork')
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
     expect(remove).not.toHaveBeenCalled()
   })
@@ -335,7 +329,7 @@ describe('remove network', () => {
     const s = setup()
     vi.spyOn(api, 'removeNetwork').mockRejectedValue(new ApiError(409, 'conflict', 'raw', { name: 'synthetic-old', containers: 1 }))
     await screen.findByRole('table', { name: 'Networks in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove network' }))
     expect(await screen.findByText('Could not remove network synthetic-old')).toBeInTheDocument()
     expect(screen.getByText(/in use or changed since the list loaded/)).toBeInTheDocument()
@@ -450,5 +444,33 @@ describe('stopped profile', () => {
     expect(screen.getByText('Start the profile to use these actions.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Create network' })).toHaveAttribute('aria-disabled', 'true')
     expect(s.getNetworks).not.toHaveBeenCalled()
+  })
+})
+
+describe('actions menu', () => {
+  it('shows one Actions button per row, lists Remove last after a divider, and passes axe with the menu open', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Networks in dev' })
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+    const menu = await openRowMenu(s.user, 'synthetic-old')
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent?.replace(/(Usage unknown|Built into Docker|In use by.*|.*attached|This profile.*)$/, ''))).toEqual(['Inspect', 'Remove'])
+    expect(items[items.length - 1]).toHaveClass('text-destructive')
+    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+    await expectNoA11yViolations(menu)
+  })
+
+  it('opens from the keyboard, moves with arrows and returns focus on Escape', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Networks in dev' })
+    const button = screen.getByRole('button', { name: 'Actions for synthetic-old' })
+    button.focus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Inspect' })).toHaveFocus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: /^Remove/ })).toHaveFocus()
+    await s.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
   })
 })

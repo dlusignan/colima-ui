@@ -9,6 +9,7 @@ import type { DockerVolume, VolumeDetail, VolumePruneResult } from '@/lib/api/ty
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
 import { expectNoA11yViolations } from '@/test/axe'
+import { chooseRowAction, openRowMenu, expectRowActionDisabled } from '@/test/rowMenu'
 import { profileFixture } from '@/test/fixtures'
 import { createTestClient } from '@/test/queryWrapper'
 import { VolumesSection } from './VolumesSection'
@@ -197,7 +198,7 @@ describe('inspect volume', () => {
       const s = setup()
       await screen.findByRole('table', { name: 'Volumes in dev' })
       expect(get).not.toHaveBeenCalled()
-      await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-data' }))
+      await chooseRowAction(s.user, 'synthetic-data', 'Inspect')
       const d = within(await screen.findByRole('dialog'))
       expect(await d.findByText('backend')).toBeInTheDocument()
       expect(get).toHaveBeenCalledWith('dev', 'synthetic-data', expect.anything())
@@ -223,7 +224,7 @@ describe('inspect volume', () => {
       .mockResolvedValue({ ...detail, labels: {}, containers: 0, containerNames: [], sizeBytes: null })
     const s = setup()
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-data' }))
+    await chooseRowAction(s.user, 'synthetic-data', 'Inspect')
     const d = within(await screen.findByRole('dialog'))
     expect(await d.findByRole('alert')).toHaveTextContent('The volume could not be loaded.')
     await s.user.click(d.getByRole('button', { name: 'Retry' }))
@@ -239,7 +240,7 @@ describe('inspect volume', () => {
     vi.spyOn(api, 'getVolume').mockRejectedValue(new ApiError(404, 'not_found', 'x'))
     const s = setup()
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Inspect')
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument()
   })
 })
@@ -249,29 +250,23 @@ describe('remove volume', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeVolume')
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    const inUse = screen.getByRole('button', { name: 'Remove synthetic-data' })
-    expect(inUse).toHaveAttribute('aria-disabled', 'true')
-    expect(inUse).toHaveAccessibleDescription('In use by 2 containers')
-    expect(screen.getByText('In use by 2 containers')).toBeVisible()
-    const unknown = screen.getByRole('button', { name: 'Remove synthetic-cache' })
-    expect(unknown).toHaveAccessibleDescription('Usage unknown')
-    await s.user.click(inUse)
-    await s.user.click(unknown)
+    await expectRowActionDisabled(s.user, 'synthetic-data', 'Remove', 'In use by 2 containers')
+    await expectRowActionDisabled(s.user, 'synthetic-cache', 'Remove', 'Usage unknown')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(remove).not.toHaveBeenCalled()
   })
 
   it('uses the singular for one container', async () => {
-    setup([{ ...volumes[0], containers: 1 }])
+    const s = setup([{ ...volumes[0], containers: 1 }])
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    expect(screen.getByText('In use by 1 container')).toBeVisible()
+    await expectRowActionDisabled(s.user, volumes[0].name, 'Remove', 'In use by 1 container')
   })
 
   it('needs the exact name, warns that data is lost, and then removes', async () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeVolume').mockResolvedValue(undefined)
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     expect(d.getByText(/deleted\. This cannot be recovered/)).toBeInTheDocument()
     await waitFor(() => expect(d.getByRole('button', { name: 'Cancel' })).toHaveFocus())
@@ -292,7 +287,7 @@ describe('remove volume', () => {
     const s = setup()
     vi.spyOn(api, 'removeVolume').mockRejectedValue(new ApiError(409, 'conflict', 'raw', { name: 'synthetic-old' }))
     await screen.findByRole('table', { name: 'Volumes in dev' })
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic-old' }))
+    await chooseRowAction(s.user, 'synthetic-old', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     await s.user.type(d.getByLabelText(/Type synthetic-old to confirm/), 'synthetic-old')
     await s.user.click(d.getByRole('button', { name: 'Remove volume' }))
@@ -415,5 +410,33 @@ describe('stopped profile', () => {
     expect(screen.getByText('Start the profile to use these actions.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Create volume' })).toHaveAttribute('aria-disabled', 'true')
     expect(s.getVolumes).not.toHaveBeenCalled()
+  })
+})
+
+describe('actions menu', () => {
+  it('shows one Actions button per row, lists Remove last after a divider, and passes axe with the menu open', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Volumes in dev' })
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+    const menu = await openRowMenu(s.user, 'synthetic-old')
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent?.replace(/(Usage unknown|Built into Docker|In use by.*|.*attached|This profile.*)$/, ''))).toEqual(['Inspect', 'Remove'])
+    expect(items[items.length - 1]).toHaveClass('text-destructive')
+    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+    await expectNoA11yViolations(menu)
+  })
+
+  it('opens from the keyboard, moves with arrows and returns focus on Escape', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Volumes in dev' })
+    const button = screen.getByRole('button', { name: 'Actions for synthetic-old' })
+    button.focus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Inspect' })).toHaveFocus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: /^Remove/ })).toHaveFocus()
+    await s.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
   })
 })
