@@ -12,7 +12,7 @@ import { ContainerInspectDialog } from './ContainerInspectDialog'
 import { UsageCell } from './UsageCell'
 import { ContainerLogsDialog } from './ContainerLogsDialog'
 import { useContainers } from '@/lib/api/useContainers'
-import { containerBadges, containerHealth, formatPorts, portUrl } from '@/lib/containerStatus'
+import { containerBadges, containerHealth, groupPorts, portUrl } from '@/lib/containerStatus'
 import { formatRelativeTime } from '@/lib/format'
 import type { Container, ContainerPort, Profile } from '@/lib/api/types'
 
@@ -88,6 +88,35 @@ function PortLabel({ label, ports }: { label: string; ports: ContainerPort[] }) 
         {label}
       </a>
     </div>
+  )
+}
+
+/** Above this many labels the cell shows only the first PORTS_SHOWN and a toggle for the rest. */
+const PORTS_LIMIT = 6
+const PORTS_SHOWN = 5
+
+function PortList({ labels, ports }: { labels: string[]; ports: ContainerPort[] }) {
+  const [open, setOpen] = useState(false)
+  const folded = labels.length > PORTS_LIMIT
+  const rest = labels.length - PORTS_SHOWN
+  const visible = folded && !open ? labels.slice(0, PORTS_SHOWN) : labels
+  return (
+    <>
+      {visible.map((p) => (
+        <PortLabel key={p} label={p} ports={ports} />
+      ))}
+      {folded && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? 'Show fewer ports' : `Show ${rest} more ports`}
+          onClick={() => setOpen(!open)}
+          className="font-sans underline underline-offset-4"
+        >
+          {open ? 'Show fewer' : `+${rest} more`}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -231,7 +260,7 @@ export function ContainersPanel({
   const renderRow = (c: Container) => {
     const health = containerHealth(c.status, c.state)
     const badges = containerBadges(c)
-    const ports = formatPorts(c.ports)
+    const ports = groupPorts(c.ports)
     const created = new Date(c.createdAt)
     return (
       <tr key={c.id} className="border-b border-border last:border-0 align-top">
@@ -266,7 +295,7 @@ export function ContainersPanel({
           {ports.length === 0 ? (
             <span className="font-sans">None</span>
           ) : (
-            ports.map((p) => <PortLabel key={p} label={p} ports={c.ports} />)
+            <PortList labels={ports} ports={c.ports} />
           )}
         </td>
         <td className="hidden px-3 py-2 lg:table-cell">

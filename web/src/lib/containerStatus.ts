@@ -29,6 +29,51 @@ export function formatPorts(ports: ContainerPort[]): string[] {
 }
 
 /**
+ * Like `formatPorts`, but runs of 3 or more consecutive ports of the same kind become one range label:
+ * `4510-4559/tcp` exposed only, `8000-8003:9000-9003/tcp` published (host and container ports must both be
+ * consecutive). Same kind means same protocol and same publish state. Order is kept.
+ */
+export function groupPorts(ports: ContainerPort[]): string[] {
+  const seen = new Set<string>()
+  const uniq = ports.filter((p) => {
+    const k = `${p.hostPort ?? ''}:${p.containerPort}/${p.protocol}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  const single = (p: ContainerPort) => {
+    const target = `${p.containerPort}/${p.protocol}`
+    return p.hostPort ? `${p.hostPort}:${target}` : target
+  }
+  const out: string[] = []
+  let i = 0
+  while (i < uniq.length) {
+    let j = i
+    while (j + 1 < uniq.length) {
+      const a = uniq[j]
+      const b = uniq[j + 1]
+      const next =
+        a.protocol === b.protocol &&
+        !a.hostPort === !b.hostPort &&
+        b.containerPort === a.containerPort + 1 &&
+        (!a.hostPort || b.hostPort === a.hostPort + 1)
+      if (!next) break
+      j += 1
+    }
+    const first = uniq[i]
+    const last = uniq[j]
+    if (j - i + 1 >= 3) {
+      const host = first.hostPort ? `${first.hostPort}-${last.hostPort}:` : ''
+      out.push(`${host}${first.containerPort}-${last.containerPort}/${first.protocol}`)
+    } else {
+      for (let k = i; k <= j; k++) out.push(single(uniq[k]))
+    }
+    i = j + 1
+  }
+  return out
+}
+
+/**
  * The link for one `formatPorts` label: `http://localhost:{hostPort}` for a published TCP port, null for
  * an exposed-only port or any other protocol. The port number comes from the validated list, never the label text.
  */
