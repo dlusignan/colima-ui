@@ -187,9 +187,9 @@ function ContainerGroup({
               <>
                 {projects.map((g) => (
                   <Fragment key={g.project}>
-                    <tr className="border-b border-border bg-muted/40">
+                    <tr className="border-y border-border bg-muted">
                       <td colSpan={COLUMNS.length} className="px-3 py-2">
-                        <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                           <span className="font-medium">
                             Project{' '}
                             <Link
@@ -202,7 +202,7 @@ function ContainerGroup({
                               ({g.items.length} {g.items.length === 1 ? 'container' : 'containers'})
                             </span>
                           </span>
-                          {renderProjectHeader(g.project, g.items)}
+                          <div className="ml-auto flex flex-wrap justify-end gap-2">{renderProjectHeader(g.project, g.items)}</div>
                         </div>
                       </td>
                     </tr>
