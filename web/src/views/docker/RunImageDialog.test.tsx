@@ -10,6 +10,7 @@ import type { DockerImage, ImageDetail, Profile } from '@/lib/api/types'
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
 import { expectNoA11yViolations } from '@/test/axe'
+import { chooseRowAction, expectRowActionDisabled } from '@/test/rowMenu'
 import { profileFixture } from '@/test/fixtures'
 import { createTestClient } from '@/test/queryWrapper'
 import { ImagesSection } from './ImagesSection'
@@ -68,7 +69,7 @@ function setup(profile: Partial<Profile> = {}, ports: number[] = [80, 443]) {
 type S = ReturnType<typeof setup>
 async function open(s: S) {
   await screen.findByRole('table', { name: 'Images in dev' })
-  await s.user.click(screen.getByRole('button', { name: 'Run synthetic/web:1' }))
+  await chooseRowAction(s.user, 'synthetic/web:1', 'Run')
   return within(await screen.findByRole('dialog'))
 }
 const runButton = (d: ReturnType<typeof within>) => d.getByRole('button', { name: 'Run container' })
@@ -123,7 +124,7 @@ describe('run image dialog', () => {
     expect(await screen.findByText('Container web started')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View containers' })).toHaveAttribute('href', '/profiles/dev')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run synthetic/web:1' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for synthetic/web:1' })).toHaveFocus())
     const keys = s.invalidate.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))
     expect(keys).toContain(JSON.stringify(queryKeys.containers('dev')))
     expect(keys).toContain(JSON.stringify(queryKeys.images('dev')))
@@ -258,13 +259,11 @@ describe('run image dialog', () => {
   it('disables Run with a reason for a profile that is not running Docker, or is busy', async () => {
     const a = setup({ runtime: 'containerd' })
     await screen.findByRole('table', { name: 'Images in dev' })
-    expect(screen.getByRole('button', { name: 'Run synthetic/web:1' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('This profile does not use the Docker runtime.')).toBeInTheDocument()
+    await expectRowActionDisabled(userEvent.setup(), 'synthetic/web:1', 'Run', 'This profile does not use the Docker runtime.')
     a.unmount()
     setup({ activeJobId: 'j_1' })
     await screen.findByRole('table', { name: 'Images in dev' })
-    expect(screen.getByRole('button', { name: 'Run synthetic/web:1' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('A start, stop or restart is running on this profile.')).toBeInTheDocument()
+    await expectRowActionDisabled(userEvent.setup(), 'synthetic/web:1', 'Run', 'A start, stop or restart is running on this profile.')
   })
 
   it('passes axe with the dialog open and rows added', async () => {
@@ -284,6 +283,6 @@ describe('run image dialog', () => {
     await s.user.click(d.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(run).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run synthetic/web:1' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for synthetic/web:1' })).toHaveFocus())
   })
 })

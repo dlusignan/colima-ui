@@ -153,6 +153,8 @@ Layout favors compact tables over padded cards, status dots for state, and usage
 
 Two specialized libraries cover the rich parts. The operation log uses xterm.js, so streamed Colima output renders exactly like a real terminal, colors included. The capacity charts use uPlot for fast live time series, with thin lines, no gradients, and subtle grid lines. Recharts is the fallback if uPlot proves too manual to style.
 
+Every table column named `Actions` holds exactly one `Actions` menu button, built with the shared `MenuButton` component (WAI-ARIA menu button pattern), never inline buttons. The menu lists the row's actions; a destructive action (remove, delete, prune of one item) is last, after a divider, in destructive style, and each item keeps its disabled reason, its confirmation and its request code. A read-only navigation link that has its own column (such as `Logs`) may stay outside the menu. Page toolbars, group header rows (such as the Compose project row), banners and dialogs are not Actions columns and keep their buttons, and so does the profile page header. New tables follow the rule from the start.
+
 The layout uses the full window width with fluid padding instead of a fixed page width, and it adapts to narrow windows by one rule: tables hide their lower priority columns progressively as the window narrows (for example the image id and creation time), the header and tabs wrap, and dialogs keep a side gutter. A table scroll region is the last resort, not the first.
 
 Retro component libraries such as NES.css or 98.css are deliberately avoided. The personality comes from theme and typography, while the layout stays conventional enough to be pleasant in daily use.

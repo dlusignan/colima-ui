@@ -10,6 +10,7 @@ import type { DockerImage, ImageDetail, ImagePruneResult, ImageRemoveResult, Job
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
 import { expectNoA11yViolations } from '@/test/axe'
+import { chooseRowAction, menuItem, openRowMenu } from '@/test/rowMenu'
 import { jobFixture, profileFixture } from '@/test/fixtures'
 import { createTestClient } from '@/test/queryWrapper'
 import { ImagesSection } from './ImagesSection'
@@ -99,9 +100,9 @@ const refreshed = (invalidate: MockInstance) => {
 }
 
 describe('tag image', () => {
-  async function open(s: ReturnType<typeof setup>, name = 'Tag synthetic/web:1') {
+  async function open(s: ReturnType<typeof setup>, object = 'synthetic/web:1') {
     await table()
-    await s.user.click(screen.getByRole('button', { name }))
+    await chooseRowAction(s.user, object, 'Tag')
     return within(await screen.findByRole('dialog'))
   }
 
@@ -126,11 +127,11 @@ describe('tag image', () => {
 
   it('keeps a registry host and port out of the tag split and leaves the repository empty for an untagged image', async () => {
     const s = setup()
-    const d = await open(s, 'Tag registry.example.test:5000/team/app:v1')
+    const d = await open(s, 'registry.example.test:5000/team/app:v1')
     expect(d.getByLabelText('Repository')).toHaveValue('registry.example.test:5000/team/app')
     await s.user.click(d.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await s.user.click(screen.getByRole('button', { name: 'Tag image dddddddddddd' }))
+    await chooseRowAction(s.user, 'image dddddddddddd', 'Tag')
     const e = within(await screen.findByRole('dialog'))
     expect(e.getByLabelText('Repository')).toHaveValue('')
     await waitFor(() => expect(e.getByLabelText('Repository')).toHaveFocus())
@@ -256,7 +257,7 @@ describe('inspect image', () => {
       const s = setup()
       await table()
       expect(get).not.toHaveBeenCalled()
-      await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic/web:1' }))
+      await chooseRowAction(s.user, 'synthetic/web:1', 'Inspect')
       const d = within(await screen.findByRole('dialog'))
       expect(await d.findByText('arm64')).toBeInTheDocument()
       expect(get).toHaveBeenCalledWith('dev', 'aaaaaaaaaaaa', expect.anything())
@@ -284,7 +285,7 @@ describe('inspect image', () => {
     vi.spyOn(api, 'getImage').mockResolvedValue({ ...detail, layerCount: 203, layers: Array.from({ length: 200 }, () => detail.layers[0]) })
     const s = setup()
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Inspect')
     const d = within(await screen.findByRole('dialog'))
     expect(await d.findByText('and 3 more layers not listed')).toBeInTheDocument()
     expect(d.getByText(/203 layers, newest first/)).toBeInTheDocument()
@@ -310,7 +311,7 @@ describe('inspect image', () => {
       })
     const s = setup()
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Inspect synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Inspect')
     const d = within(await screen.findByRole('dialog'))
     expect(await d.findByRole('alert')).toHaveTextContent('The image could not be loaded.')
     await s.user.click(d.getByRole('button', { name: 'Retry' }))
@@ -329,7 +330,7 @@ describe('inspect image', () => {
     vi.spyOn(api, 'getImage').mockRejectedValue(new ApiError(404, 'not_found', 'x'))
     const s = setup()
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Inspect image dddddddddddd' }))
+    await chooseRowAction(s.user, 'image dddddddddddd', 'Inspect')
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument()
   })
 })
@@ -339,13 +340,16 @@ describe('remove image', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage')
     await table()
-    const inUse = screen.getByRole('button', { name: 'Remove synthetic/api:1' })
+    const menu = await openRowMenu(s.user, 'synthetic/api:1')
+    const inUse = menuItem(menu, 'Remove')
     expect(inUse).toHaveAttribute('aria-disabled', 'true')
-    expect(inUse).toHaveAccessibleDescription('In use by 2 containers')
-    expect(screen.getByText('In use by 2 containers')).toBeVisible()
-    expect(screen.getByText('In use by 1 container')).toBeVisible()
+    expect(within(menu).getByText('In use by 2 containers')).toBeVisible()
     await s.user.click(inUse)
-    await s.user.click(screen.getByRole('button', { name: 'Remove image eeeeeeeeeeee' }))
+    await s.user.keyboard('{Escape}')
+    const other = menuItem(await openRowMenu(s.user, 'image eeeeeeeeeeee'), 'Remove')
+    expect(other).toHaveAttribute('aria-disabled', 'true')
+    expect(within(screen.getByRole('menu')).getByText('In use by 1 container')).toBeVisible()
+    await s.user.click(other)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(remove).not.toHaveBeenCalled()
   })
@@ -353,14 +357,16 @@ describe('remove image', () => {
   it('says the usage is unknown when the count is not a usable number', async () => {
     setup([{ ...images[0], containers: -1 }])
     await table()
-    expect(screen.getByRole('button', { name: 'Remove synthetic/web:1' })).toHaveAccessibleDescription('Usage unknown')
+    const menu = await openRowMenu(userEvent.setup(), 'synthetic/web:1')
+    expect(menuItem(menu, 'Remove')).toHaveAttribute('aria-disabled', 'true')
+    expect(within(menu).getByText('Usage unknown')).toBeVisible()
   })
 
   it('uses a plain confirmation naming the image for a single tag and removes it by id', async () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage').mockResolvedValue({ ...removeResult, deleted: ['cccccccccccc'], untagged: ['registry.example.test:5000/team/app:v1'], removedCount: 2 })
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove registry.example.test:5000/team/app:v1' }))
+    await chooseRowAction(s.user, 'registry.example.test:5000/team/app:v1', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     expect(d.getByRole('heading', { name: 'Remove image registry.example.test:5000/team/app:v1?' })).toBeInTheDocument()
     expect(d.queryByRole('radio')).not.toBeInTheDocument()
@@ -379,7 +385,7 @@ describe('remove image', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage').mockResolvedValue({ ...removeResult, untagged: [], deleted: ['dddddddddddd'] })
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove image dddddddddddd' }))
+    await chooseRowAction(s.user, 'image dddddddddddd', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     expect(d.getByRole('heading', { name: 'Remove image dddddddddddd?' })).toBeInTheDocument()
     await s.user.click(d.getByRole('button', { name: 'Remove image' }))
@@ -390,7 +396,7 @@ describe('remove image', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage').mockResolvedValue(removeResult)
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     expect(d.getByText(/keeps the image while other tags point at it/)).toBeInTheDocument()
     expect(d.getByText(/removes all its tags and deletes it/)).toBeInTheDocument()
@@ -416,7 +422,7 @@ describe('remove image', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage').mockResolvedValue({ ...removeResult, untagged: ['synthetic/web:1', 'synthetic/web:latest'], deleted: ['aaaaaaaaaaaa'], removedCount: 3 })
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     await s.user.click(d.getByRole('radio', { name: 'Remove the image and all 2 tags' }))
     expect(d.getByRole('button', { name: 'Remove image' })).toBeInTheDocument()
@@ -430,7 +436,7 @@ describe('remove image', () => {
     const s = setup()
     const remove = vi.spyOn(api, 'removeImage')
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(remove).not.toHaveBeenCalled()
@@ -440,7 +446,7 @@ describe('remove image', () => {
     const s = setup()
     vi.spyOn(api, 'removeImage').mockRejectedValue(new ApiError(409, 'conflict', 'raw', { name: 'cccccccccccc', containers: 1 }))
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove registry.example.test:5000/team/app:v1' }))
+    await chooseRowAction(s.user, 'registry.example.test:5000/team/app:v1', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove image' }))
     expect(await screen.findByText('Could not remove registry.example.test:5000/team/app:v1')).toBeInTheDocument()
     expect(screen.getByText(/1 container uses this image, running or stopped/)).toBeInTheDocument()
@@ -452,7 +458,7 @@ describe('remove image', () => {
     const s = setup()
     vi.spyOn(api, 'removeImage').mockRejectedValue(new ApiError(409, 'conflict', 'raw', { name: 'cccccccccccc' }))
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove registry.example.test:5000/team/app:v1' }))
+    await chooseRowAction(s.user, 'registry.example.test:5000/team/app:v1', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove image' }))
     expect(await screen.findByText(/in use or changed since the list loaded/)).toBeInTheDocument()
   })
@@ -463,7 +469,7 @@ describe('remove image', () => {
       new ApiError(502, 'docker_unavailable', 'raw', { untagged: ['synthetic/web:1'], deleted: [] }),
     )
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Remove')
     const d = within(await screen.findByRole('alertdialog'))
     await s.user.click(d.getByRole('radio', { name: 'Remove the image and all 2 tags' }))
     await s.user.click(d.getByRole('button', { name: 'Remove image' }))
@@ -478,7 +484,7 @@ describe('remove image', () => {
       new ApiError(409, 'conflict', 'raw', { untagged: ['synthetic/web:1'], deleted: ['aaaaaaaaaaaa'] }),
     )
     await table()
-    await s.user.click(screen.getByRole('button', { name: 'Remove synthetic/web:1' }))
+    await chooseRowAction(s.user, 'synthetic/web:1', 'Remove')
     await s.user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove tag' }))
     expect(await screen.findByText(/Part of the removal happened before it failed: synthetic\/web:1, image aaaaaaaaaaaa\./)).toBeInTheDocument()
   })
@@ -822,5 +828,33 @@ describe('pull image', () => {
     expect(await screen.findByText('Could not cancel the pull')).toBeInTheDocument()
     // A failed cancel can be tried again.
     await waitFor(() => expect(list.getByRole('button', { name: `Cancel the pull of ${ref}` })).toHaveAttribute('aria-disabled', 'false'))
+  })
+})
+
+describe('actions menu', () => {
+  it('shows one Actions button per row, lists Remove last after a divider, and passes axe with the menu open', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Images in dev' })
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+    const menu = await openRowMenu(s.user, 'synthetic/web:1')
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent?.replace(/(Usage unknown|Built into Docker|In use by.*|.*attached|This profile.*)$/, ''))).toEqual(['Inspect', 'Run', 'Tag', 'Remove'])
+    expect(items[items.length - 1]).toHaveClass('text-destructive')
+    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+    await expectNoA11yViolations(menu)
+  })
+
+  it('opens from the keyboard, moves with arrows and returns focus on Escape', async () => {
+    const s = setup()
+    await screen.findByRole('table', { name: 'Images in dev' })
+    const button = screen.getByRole('button', { name: 'Actions for synthetic/web:1' })
+    button.focus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Inspect' })).toHaveFocus()
+    await s.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: /^Run/ })).toHaveFocus()
+    await s.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
   })
 })

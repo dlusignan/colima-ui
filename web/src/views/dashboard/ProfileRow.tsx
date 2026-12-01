@@ -4,7 +4,7 @@ import { formatBytes } from '@/lib/format'
 import type { JobAction, Profile, ProfileAction } from '@/lib/api/types'
 import type { TrackedJob } from '@/lib/jobs/useJobTracker'
 import { logPath } from '@/views/log/logPath'
-import { ProfileActions } from '@/components/ProfileActions'
+import { ProfileActionsMenu } from '@/components/ProfileActionsMenu'
 
 const PROGRESS: Record<JobAction, string> = {
   start: 'starting',
@@ -93,7 +93,7 @@ export function ProfileRow({ profile, job, pending, unavailable, onAction, onDel
       </td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-2">
-          <ProfileActions profile={profile} busy={busy} unavailable={unavailable} onAction={onAction} onDelete={onDelete} />
+          <ProfileActionsMenu profile={profile} busy={busy} unavailable={unavailable} onAction={onAction} onDelete={onDelete} />
           {(job || profile.activeJobId) && (
             <Link
               className="text-xs underline underline-offset-4"

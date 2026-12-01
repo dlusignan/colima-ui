@@ -8,6 +8,7 @@ import { api } from '@/lib/api/endpoints'
 import type { Profile } from '@/lib/api/types'
 import { expectNoA11yViolations } from '@/test/axe'
 import { jobFixture, profileFixture } from '@/test/fixtures'
+import { chooseRowAction, expectRowActionDisabled, menuItem, openRowMenu } from '@/test/rowMenu'
 import { createTestClient } from '@/test/queryWrapper'
 import { Toaster } from '@/lib/toast/Toaster'
 import { ToastProvider } from '@/lib/toast/ToastProvider'
@@ -61,33 +62,76 @@ describe('table', () => {
     await expectNoA11yViolations(container)
   })
 
-  it('enables buttons by status', async () => {
-    setup([running, stopped, profileFixture({ name: 'odd', status: 'unknown' })])
+  it('enables actions by status', async () => {
+    const { user } = setup([running, stopped, profileFixture({ name: 'odd', status: 'unknown' })])
     await screen.findByRole('table', { name: 'Colima profiles' })
-    const b = (n: string) => screen.getByRole('button', { name: n })
-    expect(isDisabled(b('Start dev'))).toBe(true)
-    expect(isDisabled(b('Stop dev'))).toBe(false)
-    expect(isDisabled(b('Restart dev'))).toBe(false)
-    expect(isDisabled(b('Start prod'))).toBe(false)
-    expect(isDisabled(b('Stop prod'))).toBe(true)
-    expect(isDisabled(b('Restart prod'))).toBe(false)
-    for (const a of ['Start', 'Stop', 'Restart', 'Delete']) expect(isDisabled(b(`${a} odd`))).toBe(false)
-    for (const n of ['dev', 'prod']) expect(isDisabled(b(`Delete ${n}`))).toBe(false)
+    const states: Record<string, Record<string, boolean>> = {
+      dev: { Start: true, Stop: false, Restart: false, Delete: false },
+      prod: { Start: false, Stop: true, Restart: false, Delete: false },
+      odd: { Start: false, Stop: false, Restart: false, Delete: false },
+    }
+    for (const [name, actions] of Object.entries(states)) {
+      const menu = await openRowMenu(user, name)
+      for (const [label, off] of Object.entries(actions)) expect(isDisabled(menuItem(menu, label))).toBe(off)
+      await user.keyboard('{Escape}')
+    }
   })
 
-  it('disables every button while the profile has a job and links the log', async () => {
-    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_5', profile: 'dev', action: 'stop' }))
-    setup([profileFixture({ name: 'dev', activeJobId: 'j_5' })])
+  it('has one Actions menu per row and no inline action buttons', async () => {
+    setup([running, stopped])
     await screen.findByRole('table', { name: 'Colima profiles' })
-    for (const a of ['Start', 'Stop', 'Restart']) {
-      expect(isDisabled(screen.getByRole('button', { name: `${a} dev` }))).toBe(true)
+    expect(screen.getAllByRole('button', { name: /^Actions for / })).toHaveLength(2)
+    for (const a of ['Start', 'Stop', 'Restart', 'Delete']) {
+      expect(screen.queryByRole('button', { name: new RegExp(`^${a} `) })).not.toBeInTheDocument()
     }
+  })
+
+  it('lists Delete last, after a divider, in destructive style', async () => {
+    const { user } = setup([running])
+    const menu = await openRowMenu(user, 'dev')
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Start' + 'The profile is already running.', 'Stop', 'Restart', 'Delete'])
+    expect(items[3]).toHaveClass('text-destructive')
+    expect(within(menu).getByRole('separator')).toBeInTheDocument()
+  })
+
+  it('opens from the keyboard, moves with arrows and returns focus on Escape', async () => {
+    const { user } = setup([stopped])
+    await screen.findByRole('table', { name: 'Colima profiles' })
+    const button = screen.getByRole('button', { name: 'Actions for prod' })
+    button.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Start' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: /^Stop/ })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+  })
+
+  it('passes axe with the menu open', async () => {
+    const { user } = setup([running])
+    await expectNoA11yViolations(await openRowMenu(user, 'dev'))
+  })
+
+  it('disables every action while the profile has a job and links the log', async () => {
+    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_5', profile: 'dev', action: 'stop' }))
+    const { user } = setup([profileFixture({ name: 'dev', activeJobId: 'j_5' })])
+    await screen.findByRole('table', { name: 'Colima profiles' })
+    const menu = await openRowMenu(user, 'dev')
+    for (const a of ['Start', 'Stop', 'Restart', 'Delete']) {
+      const item = menuItem(menu, a)
+      expect(isDisabled(item)).toBe(true)
+      expect(item).toHaveTextContent('Another job is running on this profile.')
+    }
+    await user.keyboard('{Escape}')
     expect(await screen.findByText('stopping')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Log dev' })).toHaveAttribute('href', '/profiles/dev/log?job=j_5')
   })
 
-  it('tabs through name, start, stop, restart in order', async () => {
-    const { user } = setup([stopped])
+  it('tabs through name, the Actions menu and the log link in order', async () => {
+    vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_5', profile: 'prod', action: 'start' }))
+    const { user } = setup([profileFixture({ name: 'prod', status: 'stopped', activeJobId: 'j_5' })])
     await screen.findByRole('table', { name: 'Colima profiles' })
     await user.tab()
     expect(screen.getByRole('button', { name: 'New profile' })).toHaveFocus()
@@ -95,12 +139,9 @@ describe('table', () => {
     await user.tab()
     expect(screen.getByRole('link', { name: 'prod' })).toHaveFocus()
     await user.tab()
-    expect(screen.getByRole('button', { name: 'Start prod' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Actions for prod' })).toHaveFocus()
     await user.tab()
-    // Disabled Stop stays focusable.
-    expect(screen.getByRole('button', { name: 'Stop prod' })).toHaveFocus()
-    await user.tab()
-    expect(screen.getByRole('button', { name: 'Restart prod' })).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Log prod' })).toHaveFocus()
   })
 })
 
@@ -109,10 +150,11 @@ describe('actions', () => {
     const start = vi.spyOn(api, 'startProfile').mockResolvedValue({ jobId: 'j_2' })
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_2', profile: 'prod', action: 'start' }))
     const { user } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Start prod' }))
+    await chooseRowAction(user, 'prod', 'Start')
     expect(start).toHaveBeenCalledWith('prod')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    await waitFor(() => expect(isDisabled(screen.getByRole('button', { name: 'Restart prod' }))).toBe(true))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for prod' })).toBeInTheDocument())
+    await expectRowActionDisabled(user, 'prod', 'Restart', 'Another job is running on this profile.')
   })
 
   it('stop and restart confirm; cancel and Escape do not call the route', async () => {
@@ -120,18 +162,18 @@ describe('actions', () => {
     const restart = vi.spyOn(api, 'restartProfile').mockResolvedValue({ jobId: 'j_4' })
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_3', profile: 'dev', action: 'stop' }))
     const { user } = setup([running])
-    await user.click(await screen.findByRole('button', { name: 'Stop dev' }))
+    await chooseRowAction(user, 'dev', 'Stop')
     const dialog = await screen.findByRole('alertdialog', { name: 'Stop dev?' })
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: 'Restart dev' }))
+    await chooseRowAction(user, 'dev', 'Restart')
     await screen.findByRole('alertdialog', { name: 'Restart dev?' })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(stop).not.toHaveBeenCalled()
     expect(restart).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Stop dev' }))
+    await chooseRowAction(user, 'dev', 'Stop')
     const again = await screen.findByRole('alertdialog')
     await user.click(within(again).getByRole('button', { name: 'Stop' }))
     await waitFor(() => expect(stop).toHaveBeenCalledWith('dev'))
@@ -142,7 +184,7 @@ describe('actions', () => {
       new ApiError(409, 'invalid_state', 'x', { status: 'running' }),
     )
     const { user, list } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Start prod' }))
+    await chooseRowAction(user, 'prod', 'Start')
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('prod is already running.')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -157,7 +199,7 @@ describe('actions', () => {
     )
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_9', profile: 'prod', action: 'restart' }))
     const { user } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Start prod' }))
+    await chooseRowAction(user, 'prod', 'Start')
     expect(await screen.findByText('restarting')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Log prod' })).toHaveAttribute('href', '/profiles/prod/log?job=j_9')
     expect(await screen.findByRole('alert')).toHaveTextContent('Another job is already running on prod.')
@@ -173,7 +215,7 @@ describe('actions', () => {
         jobFixture({ id: 'j_c', profile: 'prod', action: 'create', state: 'failed', exitCode: 1 }),
       )
     const { user } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Start prod' }))
+    await chooseRowAction(user, 'prod', 'Start')
     expect(await screen.findByText('creating')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('creating')).not.toBeInTheDocument(), { timeout: 4000 })
     expect(screen.queryByText(/create failed/)).not.toBeInTheDocument()
@@ -188,7 +230,7 @@ describe('actions', () => {
         jobFixture({ id: 'j_2', profile: 'prod', action: 'start', state: 'failed', exitCode: 1 }),
       )
     const { user, list } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Start prod' }))
+    await chooseRowAction(user, 'prod', 'Start')
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 4000 })
     expect(get).toHaveBeenCalled()
     expect(screen.queryByText(/start failed/)).not.toBeInTheDocument()
@@ -245,7 +287,7 @@ describe('states', () => {
     await screen.findByRole('table', { name: 'Colima profiles' })
     expect(screen.getAllByText(/Showing configuration only/)).toHaveLength(1)
     expect(screen.getAllByText('Colima unreachable')).toHaveLength(2)
-    expect(isDisabled(screen.getByRole('button', { name: 'Restart a' }))).toBe(true)
+    await expectRowActionDisabled(userEvent.setup(), 'a', 'Restart', 'Colima is not available.')
   })
 
   it('shows one version banner for several profiles', async () => {
@@ -265,7 +307,7 @@ describe('delete', () => {
     const del = vi.spyOn(api, 'deleteProfile').mockResolvedValue({ jobId: 'j_9' })
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_9', profile: 'dev', action: 'delete', state: 'running' }))
     const { user } = setup([running, stopped])
-    await user.click(await screen.findByRole('button', { name: 'Delete dev' }))
+    await chooseRowAction(user, 'dev', 'Delete')
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete profile dev?' })
     await user.type(within(dialog).getByRole('textbox'), 'dev')
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
@@ -276,7 +318,7 @@ describe('delete', () => {
   it('a stopped row says to start it first', async () => {
     vi.spyOn(api, 'getContents').mockRejectedValue(new ApiError(409, 'invalid_state', 'x', { status: 'stopped' }))
     const { user } = setup([stopped])
-    await user.click(await screen.findByRole('button', { name: 'Delete prod' }))
+    await chooseRowAction(user, 'prod', 'Delete')
     expect(await screen.findByText('Start the profile first so its Docker contents can be checked.')).toBeInTheDocument()
   })
 })

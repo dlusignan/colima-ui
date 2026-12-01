@@ -16,7 +16,7 @@ interface ProfileActionsProps {
   showUpdate?: boolean
 }
 
-/** Start, Stop, Restart and Delete for one row. Stop, Restart and Delete ask for confirmation. */
+/** Start, Stop, Restart and Delete as buttons, for the profile page header (a table row uses ProfileActionsMenu; both read profileActionRules). */
 export function ProfileActions({ profile, busy, unavailable, onAction, onDelete, showUpdate }: ProfileActionsProps) {
   const { name, status } = profile
   const disabled = actionsDisabled(status, busy || unavailable)
