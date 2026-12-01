@@ -51,28 +51,34 @@ function setup(containers: Container[], panel: { busy?: boolean; unavailable?: b
   return { get, act, user: userEvent.setup(), ...view }
 }
 
+async function choose(user: ReturnType<typeof userEvent.setup>, label: string, name: string) {
+  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }))
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${label}(?!\\w)`) }))
+}
+
 const names = () => screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label'))
 
 describe('container actions', () => {
   it.each([
-    ['Exited (0) 3 minutes ago', 'exited', ['Start synthetic-web', 'Remove synthetic-web']],
-    ['Exited (137) 3 minutes ago', 'exited', ['Start synthetic-web', 'Remove synthetic-web']],
-    ['Up 2 hours', 'running', ['Pause synthetic-web', 'Stop synthetic-web', 'Restart synthetic-web']],
-    ['Up 2 hours (Paused)', 'paused', ['Unpause synthetic-web']],
-    ['Created', 'created', ['Remove synthetic-web']],
-    ['Restarting (1) 5 seconds ago', 'restarting', ['Remove synthetic-web']],
-  ])('status %s offers the right buttons', async (status, state, expected) => {
-    setup([make({ status, state })])
-    await screen.findByRole('table', { name: 'Running containers in dev' })
-    const found = names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Inspect') && !n.startsWith('Remove all'))
-    expect(found).toEqual(expected)
-    expect(screen.getByRole('button', { name: 'Inspect synthetic-web' })).toBeInTheDocument()
+    ['Exited (0) 3 minutes ago', 'exited', ['Start', 'Remove']],
+    ['Exited (137) 3 minutes ago', 'exited', ['Start', 'Remove']],
+    ['Up 2 hours', 'running', ['Pause', 'Stop', 'Restart']],
+    ['Up 2 hours (Paused)', 'paused', ['Unpause']],
+    ['Created', 'created', ['Remove']],
+    ['Restarting (1) 5 seconds ago', 'restarting', ['Remove']],
+  ])('status %s offers the right menu items', async (status, state, expected) => {
+    const { user } = setup([make({ status, state })])
+    await user.click(await screen.findByRole('button', { name: 'Actions for synthetic-web' }))
+    const found = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(found).toEqual(['Inspect', ...expected])
+    expect(screen.queryAllByRole('button').filter((b) => /^(Pause|Unpause|Stop|Restart|Start|Remove|Inspect) (?!all)/.test(b.getAttribute('aria-label') ?? ''))).toEqual([])
   })
 
   it('offers no actions and no inspect for a row without a full id', async () => {
     setup([make({ fullId: '' })])
     await screen.findByRole('table', { name: 'Running containers in dev' })
     expect(names().filter((n) => n && !n.startsWith('Logs') && !n.startsWith('Remove all'))).toEqual([])
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -81,7 +87,7 @@ describe('container actions', () => {
   ])('%s confirms, sends one request and toasts', async (label, status, state, route, toast, text) => {
     const { act, user } = setup([make({ status, state })])
     act.mockResolvedValue({ changed: true })
-    await user.click(await screen.findByRole('button', { name: `${label} synthetic-web` }))
+    await choose(user, label, 'synthetic-web')
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText(text)).toBeInTheDocument()
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
@@ -94,7 +100,7 @@ describe('container actions', () => {
   it('shows the fixed conflict text for a refused pause', async () => {
     const { act, user } = setup([make({})])
     act.mockRejectedValue(new ApiError(409, 'conflict', 'SECRET server text'))
-    await user.click(await screen.findByRole('button', { name: 'Pause synthetic-web' }))
+    await choose(user, 'Pause', 'synthetic-web')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Pause' }))
     expect((await screen.findAllByText(/refused to change/))[0]).toBeInTheDocument()
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
@@ -104,14 +110,14 @@ describe('container actions', () => {
     const { act, get, user } = setup([make({})])
     let resolve: (v: { changed: boolean }) => void = () => {}
     act.mockReturnValue(new Promise((r) => (resolve = r)))
-    await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
+    await choose(user, 'Stop', 'synthetic-web')
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText(/goes down briefly/)).toBeInTheDocument()
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(act).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Stop synthetic-web' }))
+    await choose(user, 'Stop', 'synthetic-web')
     const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' })
     await user.dblClick(confirm)
     expect(act).toHaveBeenCalledTimes(1)
@@ -125,7 +131,7 @@ describe('container actions', () => {
   it('says already running when nothing changed', async () => {
     const { act, user } = setup([make({ status: 'Exited (0) 1 minute ago', state: 'exited' })])
     act.mockResolvedValue({ changed: false })
-    await user.click(await screen.findByRole('button', { name: 'Start synthetic-web' }))
+    await choose(user, 'Start', 'synthetic-web')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Start' }))
     expect(await screen.findByText('synthetic-web is already running')).toBeInTheDocument()
   })
@@ -133,7 +139,7 @@ describe('container actions', () => {
   it('restart uses the restart route', async () => {
     const { act, user } = setup([make({})])
     act.mockResolvedValue({ changed: true })
-    await user.click(await screen.findByRole('button', { name: 'Restart synthetic-web' }))
+    await choose(user, 'Restart', 'synthetic-web')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restart' }))
     expect(act).toHaveBeenCalledWith('dev', FULL, 'restart')
     expect(await screen.findByText('Restarted synthetic-web')).toBeInTheDocument()
@@ -149,7 +155,7 @@ describe('container actions', () => {
   ])('shows a fixed error text and refreshes the list (%#)', async (error, text) => {
     const { act, get, user } = setup([make({})])
     act.mockRejectedValue(error)
-    await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
+    await choose(user, 'Stop', 'synthetic-web')
     const before = get.mock.calls.length
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
     const alert = (await screen.findAllByText(text))[0]
@@ -163,17 +169,19 @@ describe('container actions', () => {
     [{ unavailable: true }, 'Colima is unavailable.'],
   ])('disables the buttons with a reason (%j)', async (panel, reason) => {
     const { act, user } = setup([make({})], panel)
-    const button = await screen.findByRole('button', { name: 'Stop synthetic-web' })
-    expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getAllByText(reason).length).toBeGreaterThan(0)
-    await user.click(button)
+    await user.click(await screen.findByRole('button', { name: 'Actions for synthetic-web' }))
+    const item = await screen.findByRole('menuitem', { name: /^Stop/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(within(item).getByText(reason)).toBeInTheDocument()
+    await user.click(item)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
     expect(act).not.toHaveBeenCalled()
   })
 
   it('passes axe with the dialog open', async () => {
     const { user } = setup([make({})])
-    await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
+    await choose(user, 'Stop', 'synthetic-web')
     await screen.findByRole('alertdialog')
     await expectNoA11yViolations(document.body)
   })
@@ -201,11 +209,11 @@ describe('container groups', () => {
     expect(within(run).getByText('a-up')).toBeInTheDocument()
     expect(within(run).getByText('c-paused')).toBeInTheDocument()
     expect(within(run).getByText('(paused)')).toBeInTheDocument()
-    expect(within(run).getByRole('button', { name: 'Unpause c-paused' })).toBeInTheDocument()
+    expect(within(run).getByRole('button', { name: 'Actions for c-paused' })).toBeInTheDocument()
     for (const n of ['b-down', 'd-crash', 'e-new']) expect(within(stop).getByText(n)).toBeInTheDocument()
     expect(within(stop).queryByText('a-up')).not.toBeInTheDocument()
     expect(within(stop).getByText('(crashed)')).toBeInTheDocument()
-    expect(within(stop).getByRole('button', { name: 'Start b-down' })).toBeInTheDocument()
+    expect(within(stop).getByRole('button', { name: 'Actions for b-down' })).toBeInTheDocument()
   })
 
   it('draws an empty Stopped table with its count and a muted line', async () => {
@@ -250,7 +258,7 @@ describe('container groups', () => {
     await screen.findByText('Running (1)')
     act.mockResolvedValue({ changed: true })
     get.mockResolvedValue({ containers: [make({ status: 'Exited (0) 1 second ago', state: 'exited' })] })
-    await user.click(await screen.findByRole('button', { name: 'Stop synthetic-web' }))
+    await choose(user, 'Stop', 'synthetic-web')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
     expect(await screen.findByText('Stopped (1)')).toBeInTheDocument()
     expect(screen.getByText('Running (0)')).toBeInTheDocument()
@@ -280,7 +288,7 @@ describe('container inspect', () => {
   it('loads once per opening, shows every group and passes axe', async () => {
     const { user } = setup([make({})])
     const get = vi.spyOn(api, 'getContainer').mockResolvedValue(DETAIL)
-    await user.click(await screen.findByRole('button', { name: 'Inspect synthetic-web' }))
+    await choose(user, 'Inspect', 'synthetic-web')
     const dialog = await screen.findByRole('dialog')
     for (const h of ['State', 'Image', 'Ports', 'Mounts', 'Networks', 'Limits', 'Restart policy']) {
       expect(await within(dialog).findByRole('heading', { name: h })).toBeInTheDocument()
@@ -292,7 +300,7 @@ describe('container inspect', () => {
     await expectNoA11yViolations(document.body)
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: 'Inspect synthetic-web' }))
+    await choose(user, 'Inspect', 'synthetic-web')
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   })
 
@@ -300,7 +308,7 @@ describe('container inspect', () => {
     const { user } = setup([make({})])
     const get = vi.spyOn(api, 'getContainer').mockRejectedValueOnce(new ApiError(500, 'internal', 'SECRET server text'))
     get.mockResolvedValue(DETAIL)
-    await user.click(await screen.findByRole('button', { name: 'Inspect synthetic-web' }))
+    await choose(user, 'Inspect', 'synthetic-web')
     expect(await screen.findByText('The container could not be loaded.')).toBeInTheDocument()
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
     await expectNoA11yViolations(document.body)
@@ -350,15 +358,21 @@ describe('container remove', () => {
       make({ id: '3', fullId: '3'.repeat(64), name: 'down', ...EXITED }),
     ])
     await screen.findByRole('table', { name: 'Running containers in dev' })
-    expect(screen.getByRole('button', { name: 'Remove down' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove up' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove paused' })).not.toBeInTheDocument()
+    const hasRemove = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+      const found = screen.queryByRole('menuitem', { name: /^Remove/ }) !== null
+      await userEvent.keyboard('{Escape}')
+      return found
+    }
+    expect(await hasRemove('down')).toBe(true)
+    expect(await hasRemove('up')).toBe(false)
+    expect(await hasRemove('paused')).toBe(false)
   })
 
   it('confirms with Cancel focused, names the container, sends one request and refetches', async () => {
     const { remove, get, user } = setupRemove([make(EXITED)])
     remove.mockResolvedValue({ removed: true })
-    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    await choose(user, 'Remove', 'synthetic-web')
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText('Remove synthetic-web?')).toBeInTheDocument()
     expect(within(dialog).getByText(/writable layer are deleted/)).toBeInTheDocument()
@@ -367,7 +381,7 @@ describe('container remove', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(remove).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Remove synthetic-web' }))
+    await choose(user, 'Remove', 'synthetic-web')
     const before = get.mock.calls.length
     get.mockResolvedValue({ containers: [] })
     await user.dblClick(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
@@ -385,7 +399,7 @@ describe('container remove', () => {
   ])('shows a fixed error text and refetches (%#)', async (error, text) => {
     const { remove, get, user } = setupRemove([make(EXITED)])
     remove.mockRejectedValue(error)
-    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    await choose(user, 'Remove', 'synthetic-web')
     const before = get.mock.calls.length
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
     expect((await screen.findAllByText(text))[0]).toBeInTheDocument()
@@ -398,11 +412,13 @@ describe('container remove', () => {
     [{ unavailable: true }, 'Colima is unavailable.'],
   ])('disables Remove and Remove all stopped with a reason (%j)', async (panel, reason) => {
     const { remove, user } = setupRemove([make(EXITED)], panel)
-    for (const name of ['Remove synthetic-web', 'Remove all stopped containers']) {
-      const button = await screen.findByRole('button', { name })
-      expect(button).toHaveAttribute('aria-disabled', 'true')
-      await user.click(button)
-    }
+    const all = await screen.findByRole('button', { name: 'Remove all stopped containers' })
+    expect(all).toHaveAttribute('aria-disabled', 'true')
+    await user.click(all)
+    await user.click(await screen.findByRole('button', { name: 'Actions for synthetic-web' }))
+    const item = await screen.findByRole('menuitem', { name: /^Remove/ })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    await user.click(item)
     expect(screen.getAllByText(reason).length).toBeGreaterThan(1)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(remove).not.toHaveBeenCalled()
@@ -410,7 +426,7 @@ describe('container remove', () => {
 
   it('passes axe with the remove dialog open', async () => {
     const { user } = setupRemove([make(EXITED)])
-    await user.click(await screen.findByRole('button', { name: 'Remove synthetic-web' }))
+    await choose(user, 'Remove', 'synthetic-web')
     await screen.findByRole('alertdialog')
     await expectNoA11yViolations(document.body)
   })
@@ -493,5 +509,39 @@ describe('remove all stopped', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove all stopped' }))
     expect((await screen.findAllByText(/refused to change/))[0]).toBeInTheDocument()
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument()
+  })
+})
+
+describe('actions menu', () => {
+  it('passes axe with the menu open', async () => {
+    const { user } = setup([make({})])
+    await user.click(await screen.findByRole('button', { name: 'Actions for synthetic-web' }))
+    await expectNoA11yViolations(await screen.findByRole('menu'))
+  })
+
+  it('returns focus to the Actions button after a confirm dialog is cancelled', async () => {
+    const { user } = setup([make({})])
+    await choose(user, 'Stop', 'synthetic-web')
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for synthetic-web' })).toHaveFocus())
+  })
+
+  it('shows Working... and disables the button while the action runs', async () => {
+    const { act, user } = setup([make({})])
+    act.mockReturnValue(new Promise(() => {}))
+    await choose(user, 'Stop', 'synthetic-web')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop' }))
+    const button = await screen.findByRole('button', { name: 'Actions for synthetic-web' })
+    await waitFor(() => expect(button).toHaveTextContent('Working...'))
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('is not clipped: the menu renders in a portal outside the table', async () => {
+    const { user } = setup([make({})])
+    await user.click(await screen.findByRole('button', { name: 'Actions for synthetic-web' }))
+    const menu = await screen.findByRole('menu')
+    expect(menu.closest('table')).toBeNull()
+    expect(menu.parentElement).toBe(document.body)
   })
 })

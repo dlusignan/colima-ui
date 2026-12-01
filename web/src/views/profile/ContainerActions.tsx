@@ -1,6 +1,7 @@
 import type { ContainerHealth } from '@/lib/containerStatus'
-import { RowActions } from '@/views/docker/RowActions'
-import type { DockerAction } from '@/views/docker/ActionButton'
+import { useRef, useState } from 'react'
+import { ConfirmDialog, type ConfirmDialogCopy } from '@/components/ConfirmDialog'
+import { MenuButton, type MenuItem } from '@/components/MenuButton'
 import { actionsFor, type ContainerActionName } from './containerActionText'
 import type { ContainerActionRunner } from './useContainerActionRunner'
 
@@ -24,8 +25,10 @@ const DESCRIBE: Record<ContainerActionName, (name: string) => string> = {
 }
 
 /**
- * Inspect, start, stop and restart for one table row. Renders nothing for a row without a full id (the
- * routes accept only the 64 character id) or a state with no action.
+ * The Actions menu of one table row: Inspect, then the actions the state allows (Pause or Unpause,
+ * Start or Stop, Restart), then Remove after a divider. Renders nothing for a row without a full id (the
+ * routes accept only the 64 character id). Every action but Inspect asks for confirmation first; focus
+ * returns to the Actions button when the dialog closes.
  */
 export function ContainerActions({
   name,
@@ -42,28 +45,53 @@ export function ContainerActions({
   disabledReason?: string
   onInspect: (id: string) => void
 }) {
+  const [confirming, setConfirming] = useState<{ copy: ConfirmDialogCopy; run: () => void } | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const button = useRef<HTMLButtonElement | null>(null)
   if (fullId === '') return null
-  const actions: DockerAction[] = actionsFor(health).map((action) => {
+  const mine = runner.pending && runner.activeId === fullId
+  const reason = disabledReason ?? (runner.pending && !mine ? 'Another container action is running.' : undefined)
+  const items: MenuItem[] = [{ id: 'inspect', label: 'Inspect', onSelect: () => onInspect(fullId) }]
+  for (const action of actionsFor(health)) {
     const { label } = ACTIONS[action]
-    return {
+    const run = () => runner.run({ id: fullId, name, action })
+    items.push({
       id: action,
       label,
-      onSelect: () => runner.run({ id: fullId, name, action }),
-      pending: runner.pending && runner.activeId === fullId,
-      disabledReason: disabledReason ?? (runner.pending && runner.activeId !== fullId ? 'Another container action is running.' : undefined),
-      confirm: {
-        title: `${label} ${name}?`,
-        description: DESCRIBE[action](name),
-        confirmLabel: label,
-        cancelLabel: 'Cancel',
-        destructive: action === 'remove',
+      destructive: action === 'remove',
+      separatorBefore: action === 'remove',
+      disabledReason: reason,
+      onSelect: () => {
+        setConfirming({
+          run,
+          copy: {
+            title: `${label} ${name}?`,
+            description: DESCRIBE[action](name),
+            confirmLabel: label,
+            cancelLabel: 'Cancel',
+            destructive: action === 'remove',
+          },
+        })
+        setDialogOpen(true)
       },
-    }
-  })
+    })
+  }
   return (
-    <RowActions
-      object={name}
-      actions={[{ id: 'inspect', label: 'Inspect', onSelect: () => onInspect(fullId) }, ...actions]}
-    />
+    <>
+      <MenuButton label="Actions" ariaLabel={`Actions for ${name}`} items={items} busy={mine} buttonRef={button} />
+      {confirming && (
+        <ConfirmDialog
+          {...confirming.copy}
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            setDialogOpen(next)
+            if (!next) {
+              setTimeout(() => button.current?.focus(), 0)
+            }
+          }}
+          onConfirm={confirming.run}
+        />
+      )}
+    </>
   )
 }
