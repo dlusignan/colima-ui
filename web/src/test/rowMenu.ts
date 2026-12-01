@@ -8,7 +8,7 @@ export async function openRowMenu(user: UserEvent, object: string) {
   return screen.findByRole('menu', { name: `Actions for ${object}` })
 }
 
-/** The menu item whose name starts with `label` (a disabled item also lists its reason). */
+/** The menu item whose name starts with `label`. */
 export function menuItem(menu: HTMLElement, label: string) {
   return within(menu).getByRole('menuitem', { name: new RegExp(`^${label}`) })
 }
@@ -19,12 +19,13 @@ export async function chooseRowAction(user: UserEvent, object: string, label: st
   await user.click(menuItem(menu, label))
 }
 
-/** Opens the row menu, checks the action is inert with its reason visible, activates it, and closes the menu. */
+/** Opens the row menu, checks the action is inert with its reason as a hidden description (never visible text), activates it, and closes the menu. */
 export async function expectRowActionDisabled(user: UserEvent, object: string, label: string, reason: string) {
   const menu = await openRowMenu(user, object)
   const item = menuItem(menu, label)
   expect(item).toHaveAttribute('aria-disabled', 'true')
-  expect(within(item).getByText(reason)).toBeVisible()
+  expect(item).toHaveAccessibleDescription(reason)
+  expect(item).not.toHaveTextContent(reason)
   await user.click(item)
   await user.keyboard('{Escape}')
 }

@@ -240,7 +240,7 @@ describe('delete', () => {
   it('is a button after Restart and there is no Danger zone', async () => {
     setup([running])
     const button = await screen.findByRole('button', { name: 'Delete dev' })
-    const bar = button.parentElement as HTMLElement
+    const bar = button.parentElement?.parentElement as HTMLElement
     expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Start', 'Stop', 'Restart', 'Delete', 'Update runtime'])
     expect(screen.queryByText('Danger zone')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete profile dev' })).not.toBeInTheDocument()

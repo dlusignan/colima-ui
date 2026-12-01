@@ -90,7 +90,8 @@ describe('disk usage table', () => {
     expect(await screen.findByText('Start the profile to see its disk usage.')).toBeInTheDocument()
     expect(getUsage).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('Start the profile to use these actions.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAccessibleDescription('Start the profile to use these actions.')
+    expect(screen.getByRole('button', { name: 'Clear build cache' })).toHaveAccessibleDescription('Start the profile to use these actions.')
   })
 
   it('disables the actions while a profile job runs', async () => {
@@ -217,7 +218,7 @@ describe('clean up unused', () => {
     expect(await within(banner).findByText('Removing stopped containers...')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Clear build cache' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('A clean-up is running.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAccessibleDescription('A clean-up is running.')
     await user.click(within(banner).getByRole('button', { name: 'Cancel the clean-up' }))
     expect(cancelJob).toHaveBeenCalledWith('j_c')
     expect(within(banner).getByText('Cancelling the clean-up…')).toBeInTheDocument()

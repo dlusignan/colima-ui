@@ -90,7 +90,7 @@ describe('table', () => {
     const { user } = setup([running])
     const menu = await openRowMenu(user, 'dev')
     const items = within(menu).getAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Start' + 'The profile is already running.', 'Stop', 'Restart', 'Delete'])
+    expect(items.map((i) => i.textContent)).toEqual(['Start', 'Stop', 'Restart', 'Delete'])
     expect(items[3]).toHaveClass('text-destructive')
     expect(within(menu).getByRole('separator')).toBeInTheDocument()
   })
@@ -122,7 +122,7 @@ describe('table', () => {
     for (const a of ['Start', 'Stop', 'Restart', 'Delete']) {
       const item = menuItem(menu, a)
       expect(isDisabled(item)).toBe(true)
-      expect(item).toHaveTextContent('Another job is running on this profile.')
+      expect(item).toHaveAccessibleDescription('Another job is running on this profile.')
     }
     await user.keyboard('{Escape}')
     expect(await screen.findByText('stopping')).toBeInTheDocument()

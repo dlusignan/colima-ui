@@ -64,7 +64,8 @@ Invariants that span multiple components:
 3. A read-only navigation link that has its own column (such as `Logs`) may stay outside the menu.
 4. Page toolbars, group header rows (such as the Compose project row), banners, dialogs and the profile page header are not Actions columns and keep their buttons.
 5. New tables follow the rule from the start. `web/src/views/actionsColumnRule.test.tsx` fails when a table renders an `Actions` header over inline buttons; add a new table to it.
-6. A bulk or prune action (prune, clean up, remove all, start, stop or restart a group) is disabled, with a visible reason next to it, when there is nothing for it to act on, and enabled when something qualifies or the figure is unknown. The shared `Button` shows any disabled button as clearly inactive in every variant. A VM-state or running-job reason wins over the empty reason. New bulk actions follow it.
+6. A bulk or prune action (prune, clean up, remove all, start, stop or restart a group) is disabled, with its reason as a hover and focus hint (rule 7), when there is nothing for it to act on, and enabled when something qualifies or the figure is unknown. The shared `Button` shows any disabled button as clearly inactive in every variant. A VM-state or running-job reason wins over the empty reason. New bulk actions follow it.
+7. A button never prints its disabled reason as text. The reason is a hint shown on hover (after about 300 ms) and on keyboard focus through the shared `web/src/components/HintTooltip.tsx`, mirrored in a visually hidden element that the button names with `aria-describedby`, and it exists only while the button is disabled: an enabled button has no hint and no description. This covers toolbar buttons, row and group buttons, dialog buttons and disabled `MenuButton` items. New buttons follow it.
 
 ## Security requirements
 

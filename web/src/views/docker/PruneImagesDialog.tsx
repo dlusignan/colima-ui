@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { HintTooltip } from '@/components/HintTooltip'
 import { Input } from '@/components/ui/input'
 import { formatBytes } from '@/lib/format'
 import type { DockerImage } from '@/lib/api/types'
@@ -63,7 +64,6 @@ function PruneBody({
   const [typed, setTyped] = useState('')
   const legendId = useId()
   const inputId = useId()
-  const reasonId = useId()
   const name = useId()
   const all = mode === 'all'
   const candidates = pruneCandidates(images, mode)
@@ -111,11 +111,7 @@ function PruneBody({
         </label>
       </fieldset>
       <div className="flex flex-col gap-2 text-sm">
-        {empty ? (
-          <p id={reasonId} className="text-muted-foreground">
-            {emptyReason}
-          </p>
-        ) : (
+        {!empty && (
           <>
             <p>
               The list on screen says {plural(candidates.length, 'image', 'images')}, {formatBytes(total)} in total, would be removed.
@@ -149,17 +145,21 @@ function PruneBody({
       )}
       <AlertDialogFooter>
         <AlertDialogCancel ref={cancelRef}>Cancel</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          disabled={empty || !typedOk}
-          aria-describedby={empty ? reasonId : undefined}
-          onClick={() => {
-            onClose()
-            onConfirm(all)
-          }}
-        >
-          {all ? 'Prune all unused images' : 'Prune dangling images'}
-        </AlertDialogAction>
+        <HintTooltip hint={empty ? emptyReason : undefined}>
+          {(describedBy) => (
+            <AlertDialogAction
+              variant="destructive"
+              disabled={empty || !typedOk}
+              aria-describedby={describedBy}
+              onClick={() => {
+                onClose()
+                onConfirm(all)
+              }}
+            >
+              {all ? 'Prune all unused images' : 'Prune dangling images'}
+            </AlertDialogAction>
+          )}
+        </HintTooltip>
       </AlertDialogFooter>
     </>
   )

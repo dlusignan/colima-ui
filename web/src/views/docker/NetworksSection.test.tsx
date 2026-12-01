@@ -441,7 +441,8 @@ describe('stopped profile', () => {
   it('disables the toolbar with one visible reason and makes no request', async () => {
     const s = setup(networks, 'stopped')
     expect(await screen.findByText('Start the profile to see its networks.')).toBeInTheDocument()
-    expect(screen.getByText('Start the profile to use these actions.')).toBeVisible()
+    for (const b of within(screen.getByRole('toolbar')).getAllByRole('button')) expect(b).toHaveAccessibleDescription('Start the profile to use these actions.')
+    expect(screen.queryByText('Start the profile to use these actions.', { selector: ':not(.sr-only)' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Create network' })).toHaveAttribute('aria-disabled', 'true')
     expect(s.getNetworks).not.toHaveBeenCalled()
   })

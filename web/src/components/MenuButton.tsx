@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { HintTooltip } from '@/components/HintTooltip'
 import { cn } from '@/lib/utils'
 import { placeMenu, typeAheadIndex, type MenuPlacement } from './menuPlacement'
 
@@ -11,7 +12,7 @@ export interface MenuItem {
   id: string
   label: string
   onSelect: () => void
-  /** Makes the item inert and shows this text under the label. It stays focusable so the reason can be read. */
+  /** Makes the item inert and shows this text as a hint on hover and focus, never as visible text. It stays focusable so the reason can be read. */
   disabledReason?: string
   /** Destructive styling. */
   destructive?: boolean
@@ -220,28 +221,28 @@ export function MenuButton({
               return (
                 <div key={item.id} role="none">
                   {item.separatorBefore && <div role="separator" className="-mx-1 my-1 h-px bg-border" />}
-                  <button
-                    ref={(el) => {
-                      itemRefs.current[index] = el
-                    }}
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    aria-disabled={item.disabledReason ? true : undefined}
-                    onClick={() => select(item)}
-                    className={cn(
-                      'flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left text-sm outline-none focus:bg-muted focus:text-foreground',
-                      item.destructive && 'text-destructive focus:bg-destructive/10 focus:text-destructive',
-                      item.disabledReason && 'cursor-not-allowed opacity-70',
+                  <HintTooltip hint={item.disabledReason} className="flex w-full">
+                    {(describedBy) => (
+                      <button
+                        ref={(el) => {
+                          itemRefs.current[index] = el
+                        }}
+                        type="button"
+                        role="menuitem"
+                        tabIndex={-1}
+                        aria-disabled={item.disabledReason ? true : undefined}
+                        aria-describedby={describedBy}
+                        onClick={() => select(item)}
+                        className={cn(
+                          'flex w-full items-start rounded-md px-2 py-1.5 text-left text-sm outline-none focus:bg-muted focus:text-foreground',
+                          item.destructive && 'text-destructive focus:bg-destructive/10 focus:text-destructive',
+                          item.disabledReason && 'cursor-not-allowed opacity-70',
+                        )}
+                      >
+                        {item.label}
+                      </button>
                     )}
-                  >
-                    {item.label}
-                    {item.disabledReason && (
-                      <span className="text-xs text-muted-foreground">
-                        {item.disabledReason}
-                      </span>
-                    )}
-                  </button>
+                  </HintTooltip>
                 </div>
               )
             })}
