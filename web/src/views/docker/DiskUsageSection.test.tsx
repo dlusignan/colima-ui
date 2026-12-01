@@ -35,11 +35,19 @@ const preview: DockerCleanupPreview = {
 }
 
 type Status = 'running' | 'stopped'
-function setup(opts: { status?: Status; activeJobId?: string | null; usageFails?: boolean } = {}) {
+function setup(
+  opts: {
+    status?: Status
+    activeJobId?: string | null
+    usageFails?: boolean
+    usage?: DockerUsage | Promise<DockerUsage>
+    preview?: DockerCleanupPreview | Promise<DockerCleanupPreview>
+  } = {},
+) {
   const getUsage = vi.spyOn(api, 'getDockerUsage')
   if (opts.usageFails) getUsage.mockRejectedValueOnce(new ApiError(500, 'internal', 'x'))
-  getUsage.mockResolvedValue(usage)
-  const getPreview = vi.spyOn(api, 'getDockerCleanupPreview').mockResolvedValue(preview)
+  getUsage.mockImplementation(() => Promise.resolve(opts.usage ?? usage))
+  const getPreview = vi.spyOn(api, 'getDockerCleanupPreview').mockImplementation(() => Promise.resolve(opts.preview ?? preview))
   const prune = vi.spyOn(api, 'pruneBuildCache').mockResolvedValue({ removedCount: 40, reclaimedBytes: 10 * MiB, resultComplete: true })
   const startCleanup = vi
     .spyOn(api, 'startDockerCleanup')
@@ -156,12 +164,13 @@ describe('clean up unused', () => {
     expect(within(list).getByText('Dangling images: 4, unknown')).toBeInTheDocument()
     expect(within(list).getByText('Build cache: 10 MiB')).toBeInTheDocument()
     expect(dialog).toHaveTextContent('Volumes and tagged images are never touched.')
-    expect(getPreview).toHaveBeenCalledTimes(1)
+    // One read from the section (it decides whether the button is enabled), one from the opening.
+    expect(getPreview).toHaveBeenCalledTimes(2)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     dialog = await openDialog(user, 'Clean up unused')
     await within(dialog).findByRole('list', { name: 'What would be removed' })
-    expect(getPreview).toHaveBeenCalledTimes(2)
+    expect(getPreview).toHaveBeenCalledTimes(3)
   })
 
   it('passes axe with the dialog open', async () => {
@@ -252,5 +261,77 @@ describe('clean up unused', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Clean up' }))
     expect(await screen.findByText(/start, stop or restart is running/)).toBeInTheDocument()
     expect(screen.queryByText(/raw text/)).toBeNull()
+  })
+})
+
+describe('buttons that have nothing to act on', () => {
+  const noCache: DockerUsage = { ...usage, buildCache: { totalBytes: 0, reclaimableBytes: 0, count: 0 } }
+  const empty: DockerCleanupPreview = { containers: { count: 0, bytes: 0 }, networks: { count: 0 }, images: { count: 0, bytes: 0 }, buildCache: { bytes: 0 } }
+  const never = () => new Promise<never>(() => {})
+
+  it('disables Clear build cache with a reason when reclaimable is 0, and a click does nothing', async () => {
+    const { prune, user } = setup({ usage: noCache })
+    await screen.findByRole('table')
+    const button = screen.getByRole('button', { name: 'Clear build cache' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAccessibleDescription('No build cache to clear')
+    await user.click(button)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(prune).not.toHaveBeenCalled()
+  })
+
+  it('enables Clear build cache when something is reclaimable and opens its confirmation', async () => {
+    const { user } = setup()
+    await openDialog(user, 'Clear build cache')
+  })
+
+  it('enables Clear build cache and Clean up unused when the figures are null', async () => {
+    const nulls: DockerUsage = { ...usage, buildCache: { totalBytes: null, reclaimableBytes: null, count: 0 } }
+    setup({ usage: nulls, preview: { ...empty, buildCache: { bytes: null } } })
+    await screen.findByRole('table')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up unused' })).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByRole('button', { name: 'Clear build cache' })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('disables both with "Usage not loaded yet" while the usage loads', async () => {
+    setup({ usage: never(), preview: never() })
+    const clear = await screen.findByRole('button', { name: 'Clear build cache' })
+    expect(clear).toHaveAttribute('aria-disabled', 'true')
+    expect(clear).toHaveAccessibleDescription('Usage not loaded yet')
+    expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAccessibleDescription('Usage not loaded yet')
+  })
+
+  it('disables Clean up unused when every source is empty, and a click does nothing', async () => {
+    const { startCleanup, user } = setup({ usage: noCache, preview: empty })
+    await screen.findByRole('table')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAccessibleDescription('Nothing to clean up'))
+    await user.click(screen.getByRole('button', { name: 'Clean up unused' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(startCleanup).not.toHaveBeenCalled()
+  })
+
+  it('keeps Clean up unused enabled when one source has something', async () => {
+    const { user, getPreview } = setup({ preview: { ...empty, networks: { count: 1 } } })
+    await screen.findByRole('table')
+    await waitFor(() => expect(getPreview).toHaveBeenCalled())
+    await openDialog(user, 'Clean up unused')
+  })
+
+  it('lets the profile and job reasons win over the empty reason', async () => {
+    setup({ usage: noCache, preview: empty, activeJobId: 'j_1' })
+    await screen.findByRole('table')
+    const clear = screen.getByRole('button', { name: 'Clear build cache' })
+    expect(clear).toHaveAccessibleDescription('A start, stop or restart is running on this profile.')
+    expect(screen.queryByText('No build cache to clear')).not.toBeInTheDocument()
+  })
+
+  it('turns Clean up unused disabled once the refreshed preview shows nothing left', async () => {
+    const { client, getPreview } = setup()
+    await screen.findByRole('table')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up unused' })).not.toHaveAttribute('aria-disabled', 'true'))
+    // A finished clean-up invalidates the usage key, which the preview sits under (see useCleanupJob).
+    getPreview.mockImplementation(() => Promise.resolve(empty))
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.usage('dev') }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up unused' })).toHaveAccessibleDescription('Nothing to clean up'))
   })
 })

@@ -366,9 +366,7 @@ export function ContainersPanel({
           renderRow={renderRow}
           renderProjectHeader={projectHeader('stopped', stoppedReason)}
           profileName={profile.name}
-          headingAction={
-            stopped.length > 0 && <RemoveStoppedButton stopped={stopped} remove={removeStopped} disabledReason={stoppedReason} />
-          }
+          headingAction={<RemoveStoppedButton stopped={stopped} remove={removeStopped} disabledReason={stoppedReason} />}
         />
       </div>
     )

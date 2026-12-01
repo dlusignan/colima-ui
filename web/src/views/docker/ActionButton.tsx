@@ -36,6 +36,8 @@ export function ActionButton({
   sharedReasonId?: string
 }): ReactNode {
   const reasonId = useId()
+  // A reason shown once for the whole toolbar (VM state, a running job) wins over this action's own.
+  const ownReason = sharedReasonId ? undefined : action.disabledReason
   const blocked = Boolean(action.disabledReason) || Boolean(sharedReasonId) || Boolean(action.pending)
   const name = accessibleName ?? action.label
   const button = (
@@ -44,7 +46,7 @@ export function ActionButton({
       variant={action.confirm?.destructive ? 'destructive' : 'outline'}
       size={size}
       aria-label={name}
-      aria-describedby={action.disabledReason ? reasonId : sharedReasonId}
+      aria-describedby={ownReason ? reasonId : sharedReasonId}
       disabled={blocked}
       focusableWhenDisabled
       onClick={action.confirm ? undefined : action.onSelect}
@@ -59,9 +61,9 @@ export function ActionButton({
       ) : (
         button
       )}
-      {action.disabledReason && (
+      {ownReason && (
         <span id={reasonId} className="text-xs text-muted-foreground">
-          {action.disabledReason}
+          {ownReason}
         </span>
       )}
     </span>

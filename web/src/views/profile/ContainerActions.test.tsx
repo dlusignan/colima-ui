@@ -453,10 +453,23 @@ describe('remove all stopped', () => {
     return { ...ctx, prune }
   }
 
-  it('has no button for an empty Stopped group', async () => {
-    setupPrune([make({ status: 'Up 1 hour', state: 'running' })])
+  it('disables the button with a reason for an empty Stopped group, and a click does nothing', async () => {
+    const { prune, user } = setupPrune([make({ status: 'Up 1 hour', state: 'running' })])
     await screen.findByRole('table', { name: 'Running containers in dev' })
-    expect(screen.queryByRole('button', { name: 'Remove all stopped containers' })).not.toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Remove all stopped containers' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveAccessibleDescription('No stopped containers')
+    await user.click(button)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(prune).not.toHaveBeenCalled()
+  })
+
+  it('enables the button and opens its confirmation when a stopped container exists', async () => {
+    const { user } = setupPrune([make(EXITED)])
+    const button = await screen.findByRole('button', { name: 'Remove all stopped containers' })
+    expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    await user.click(button)
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
   })
 
   it('puts the button in the Stopped heading and lists the known names', async () => {

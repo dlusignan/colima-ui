@@ -21,7 +21,7 @@ export function RemoveStoppedButton({
         label: 'Remove all stopped',
         onSelect: remove.run,
         pending: remove.pending,
-        disabledReason,
+        disabledReason: disabledReason ?? (stopped.length === 0 ? 'No stopped containers' : undefined),
         confirm: {
           title: `Remove all stopped containers?`,
           description:
