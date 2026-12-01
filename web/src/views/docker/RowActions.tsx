@@ -8,8 +8,8 @@ const isDestructive = (a: DockerAction) => Boolean(a.confirm?.destructive) || a.
 
 /**
  * The Actions menu of one table row, built on the shared MenuButton. The accessible name is
- * "Actions for <object>". A destructive action goes last, after a divider. A disabled action keeps its
- * reason as text in the menu. An action with `confirm` opens its confirm dialog first, and focus returns
+ * "Actions for <object>". A destructive action goes last, after a divider. A disabled action shows its
+ * reason as a hover and focus hint. An action with `confirm` opens its confirm dialog first, and focus returns
  * to the Actions button when the dialog closes. While any action is pending the button shows `Working...`.
  * Put it in the last cell of the row.
  */

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/button'
+import { HintTooltip } from '@/components/HintTooltip'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ApiError } from '@/lib/api/client'
 import type { Profile } from '@/lib/api/types'
@@ -165,17 +166,21 @@ export function DeleteProfileDialog({ profile, busy, unavailable, onDelete }: De
   if (open && reason !== null) setOpen(false)
   return (
     <>
-      <Button
-        size="xs"
-        variant="destructive"
-        focusableWhenDisabled
-        disabled={reason !== null}
-        title={reason ?? undefined}
-        aria-label={`Delete ${profile.name}`}
-        onClick={() => setOpen(true)}
-      >
-        Delete
-      </Button>
+      <HintTooltip hint={reason ?? undefined}>
+        {(describedBy) => (
+          <Button
+            size="xs"
+            variant="destructive"
+            focusableWhenDisabled
+            disabled={reason !== null}
+            aria-describedby={describedBy}
+            aria-label={`Delete ${profile.name}`}
+            onClick={() => setOpen(true)}
+          >
+            Delete
+          </Button>
+        )}
+      </HintTooltip>
       {open && reason === null && (
         <DeleteDialogBody profile={profile} onClose={() => setOpen(false)} onDelete={onDelete} />
       )}

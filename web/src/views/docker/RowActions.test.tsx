@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { RowActions } from './RowActions'
@@ -63,7 +63,8 @@ describe('RowActions', () => {
     const menu = await openRowMenu(user, 'synthetic-data')
     const item = menuItem(menu, 'Remove')
     expect(item).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('In use by 2 containers.')).toBeVisible()
+    expect(item).toHaveAccessibleDescription('In use by 2 containers.')
+    expect(item).not.toHaveTextContent('In use by 2 containers.')
     await user.click(item)
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
@@ -155,7 +156,7 @@ describe('SectionToolbar', () => {
         ]}
       />,
     )
-    expect(screen.getAllByText('Start the profile to use these actions.')).toHaveLength(1)
+    expect(screen.queryByText('Start the profile to use these actions.', { selector: ':not(.sr-only)' })).toBeNull()
     for (const name of ['Create volume', 'Prune volumes']) {
       const b = screen.getByRole('button', { name })
       expect(b).toHaveAttribute('aria-disabled', 'true')
@@ -163,5 +164,52 @@ describe('SectionToolbar', () => {
     }
     await user.click(screen.getByRole('button', { name: 'Create volume' }))
     expect(onCreate).not.toHaveBeenCalled()
+  })
+})
+
+describe('disabled reason hints', () => {
+  const actions = [
+    { id: 'off', label: 'Off', onSelect: vi.fn(), disabledReason: 'Nothing to do' },
+    { id: 'on', label: 'On', onSelect: vi.fn() },
+  ]
+
+  it('shows the reason as a hint on focus and hover, never as visible text, and only while disabled', () => {
+    vi.useFakeTimers()
+    try {
+      render(<SectionToolbar label="Actions" actions={actions} />)
+      const off = screen.getByRole('button', { name: 'Off' })
+      const on = screen.getByRole('button', { name: 'On' })
+      expect(on).not.toHaveAttribute('aria-describedby')
+      expect(screen.queryByText('Nothing to do', { selector: ':not(.sr-only)' })).toBeNull()
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      act(() => off.focus())
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Nothing to do')
+      act(() => off.blur())
+      fireEvent.mouseEnter(off.parentElement as HTMLElement)
+      act(() => void vi.advanceTimersByTime(300))
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Nothing to do')
+      fireEvent.mouseLeave(off.parentElement as HTMLElement)
+      act(() => on.focus())
+      expect(screen.queryByRole('tooltip')).toBeNull()
+      expect(document.querySelectorAll('.sr-only')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets the shared reason win over an action reason', () => {
+    render(<SectionToolbar label="Actions" disabledReason="Start the profile." actions={actions} />)
+    expect(screen.getByRole('button', { name: 'Off' })).toHaveAccessibleDescription('Start the profile.')
+    expect(screen.getByRole('button', { name: 'On' })).toHaveAccessibleDescription('Start the profile.')
+  })
+
+  it('shows a disabled menu item reason as a hint on focus, not in the menu text', async () => {
+    const user = userEvent.setup()
+    render(<RowActions object="x" actions={[actions[0]]} />)
+    const menu = await openRowMenu(user, 'x')
+    const item = menuItem(menu, 'Off')
+    expect(item).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Nothing to do')
+    expect(item.textContent).toBe('Off')
   })
 })
