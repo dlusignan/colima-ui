@@ -66,14 +66,17 @@ function CleanupBody({
     queryFn: ({ signal }) => api.getDockerCleanupPreview(profile, signal),
     gcTime: 0,
     staleTime: Infinity,
+    // The section reads the same preview to enable its button; the dialog wants a fresh one each time it opens.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     retry: false,
   })
   const p = query.data
-  const empty = p ? nothingToClean(p) : false
+  const loading = query.isPending || query.isFetching
+  const empty = p && !loading ? nothingToClean(p) : false
 
   let preview
-  if (query.isPending) {
+  if (loading) {
     preview = <p className="text-sm text-muted-foreground">Loading the preview…</p>
   } else if (query.isError || !p) {
     preview = (
@@ -111,7 +114,7 @@ function CleanupBody({
         </AlertDialogDescription>
       </AlertDialogHeader>
       {preview}
-      {p && !empty && (
+      {p && !loading && !empty && (
         <p className="text-xs text-muted-foreground">
           A snapshot: the clean-up removes what exists when each step runs. Sizes are upper bounds, because shared layers
           are freed only once.
@@ -121,7 +124,7 @@ function CleanupBody({
         <AlertDialogCancel ref={cancelRef}>Cancel</AlertDialogCancel>
         <AlertDialogAction
           variant="destructive"
-          disabled={!p || empty}
+          disabled={!p || loading || query.isError || empty}
           onClick={() => {
             onClose()
             onConfirm()

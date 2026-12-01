@@ -9,7 +9,7 @@ import type { DockerUsage, Profile } from '@/lib/api/types'
 import type { DockerAction } from './ActionButton'
 import { CleanupBanner } from './CleanupBanner'
 import { CleanupDialog } from './CleanupDialog'
-import { buildCacheTitle, bytesOrUnknown, reclaimablePercent } from './diskUsageText'
+import { buildCacheTitle, bytesOrUnknown, nothingToClean, reclaimablePercent } from './diskUsageText'
 import { describeDockerError } from './describeDockerError'
 import { SectionError, noteClass } from './SectionState'
 import { SectionToolbar } from './SectionToolbar'
@@ -43,6 +43,16 @@ export function DiskUsageSection({ profile }: { profile: Profile }) {
     retry: false,
   })
 
+  // The same read the clean-up dialog opens with: it tells the button whether anything is left to remove.
+  const preview = useQuery({
+    queryKey: [...queryKeys.usage(profile.name), 'cleanup-preview'] as const,
+    queryFn: ({ signal }) => api.getDockerCleanupPreview(profile.name, signal),
+    enabled: running,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+
   const clearCache = useMutation({
     mutationFn: () => api.pruneBuildCache(profile.name),
     onSuccess: (result) => toast.success({ title: buildCacheTitle(result), key: `docker:${profile.name}:build-cache` }),
@@ -65,9 +75,25 @@ export function DiskUsageSection({ profile }: { profile: Profile }) {
   else if (profile.activeJobId !== null) reason = 'A start, stop or restart is running on this profile.'
   else if (job.running || job.starting) reason = 'A clean-up is running.'
 
+  // Empty reasons: only a known zero disables. An unknown or null figure never guesses, so it stays enabled.
+  const usageLoading = running && query.isPending
+  const previewLoading = running && preview.isPending
+  const cacheReason = usageLoading
+    ? 'Usage not loaded yet'
+    : query.data?.buildCache.reclaimableBytes === 0
+      ? 'No build cache to clear'
+      : undefined
+  const cleanReason =
+    usageLoading || previewLoading
+      ? 'Usage not loaded yet'
+      : preview.data && nothingToClean(preview.data)
+        ? 'Nothing to clean up'
+        : undefined
+
   const actions: DockerAction[] = [
     {
       id: 'clear-build-cache',
+      disabledReason: cacheReason,
       label: 'Clear build cache',
       pending: clearCache.isPending,
       onSelect: () => {
@@ -81,7 +107,7 @@ export function DiskUsageSection({ profile }: { profile: Profile }) {
         destructive: true,
       },
     },
-    { id: 'clean-up', label: 'Clean up unused', onSelect: () => setCleaning(true), pending: job.starting },
+    { id: 'clean-up', label: 'Clean up unused', disabledReason: cleanReason, onSelect: () => setCleaning(true), pending: job.starting },
   ]
 
   let body

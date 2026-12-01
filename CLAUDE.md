@@ -64,6 +64,7 @@ Invariants that span multiple components:
 3. A read-only navigation link that has its own column (such as `Logs`) may stay outside the menu.
 4. Page toolbars, group header rows (such as the Compose project row), banners, dialogs and the profile page header are not Actions columns and keep their buttons.
 5. New tables follow the rule from the start. `web/src/views/actionsColumnRule.test.tsx` fails when a table renders an `Actions` header over inline buttons; add a new table to it.
+6. A bulk or prune action (prune, clean up, remove all, start, stop or restart a group) is disabled, with a visible reason next to it, when there is nothing for it to act on, and enabled when something qualifies or the figure is unknown. The shared `Button` shows any disabled button as clearly inactive in every variant. A VM-state or running-job reason wins over the empty reason. New bulk actions follow it.
 
 ## Security requirements
 

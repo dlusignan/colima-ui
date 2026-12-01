@@ -136,13 +136,32 @@ describe('project actions', () => {
   it('offers Start and Remove in the Stopped table; Remove is destructive and sends the project verb', async () => {
     const remove = vi.spyOn(api, 'composeProject').mockResolvedValue(accepted('compose-remove'))
     vi.spyOn(api, 'getJob').mockResolvedValue(jobFixture({ id: 'j_p1', profile: 'dev', action: 'compose-remove' }))
-    const { user } = setup(mixed())
+    const { user } = setup([down('db-1', 'zeta', 'db'), down('cache-1', 'zeta', 'cache')])
     expect(await screen.findByRole('button', { name: 'Start project zeta' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Remove project zeta' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText('db-1')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Remove project' }))
     await waitFor(() => expect(remove).toHaveBeenCalledWith('dev', 'zeta', 'remove'))
+  })
+
+  it('disables Remove project while a member still runs, with a reason, and does nothing on click', async () => {
+    const run = vi.spyOn(api, 'composeProject').mockResolvedValue(accepted('compose-remove'))
+    const { user } = setup(mixed())
+    const remove = await screen.findByRole('button', { name: 'Remove project zeta' })
+    expect(remove).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('Some containers of this project still run')).toBeInTheDocument()
+    expect(remove).toHaveAccessibleDescription('Some containers of this project still run')
+    await user.click(remove)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(run).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Start project zeta' })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('keeps Stop and Restart project enabled while something runs', async () => {
+    setup(mixed())
+    expect(await screen.findByRole('button', { name: 'Stop project zeta' })).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Restart project zeta' })).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   it('shows progress with Cancel and disables that project buttons while the job runs', async () => {
